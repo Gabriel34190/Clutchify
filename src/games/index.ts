@@ -1,4 +1,5 @@
 import type { GameModuleDefinition } from '../core/games/types.js';
+import { counterStrike2 } from './counter-strike-2/index.js';
 import { leagueOfLegends } from './league-of-legends/index.js';
 
 /**
@@ -8,4 +9,5 @@ import { leagueOfLegends } from './league-of-legends/index.js';
  */
 export const GAME_MODULES: GameModuleDefinition[] = [
   leagueOfLegends,
+  counterStrike2,
 ];

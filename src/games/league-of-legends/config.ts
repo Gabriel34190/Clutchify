@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { enabledFlag, optionalSecret, readGameConfig, type ConfigResult } from '../../core/games/config.js';
+import { rateLimitsSchema } from '../../core/games/rateLimitsSchema.js';
 import { isPlatform, type Platform } from './utils/regions.js';
 
 /**
@@ -18,20 +19,7 @@ const schema = z.object({
     .default('euw1')
     .transform((v) => v.trim().toLowerCase())
     .refine(isPlatform, 'serveur inconnu (ex. euw1, na1, kr)'),
-  RIOT_RATE_LIMITS: z
-    .string()
-    .default('20/1,100/120')
-    .transform((v, ctx) => {
-      const windows = v.split(',').map((part) => {
-        const [max, secs] = part.trim().split('/').map(Number);
-        return { max: max!, windowMs: secs! * 1000 };
-      });
-      if (windows.some((w) => !Number.isInteger(w.max) || w.max <= 0 || !(w.windowMs > 0))) {
-        ctx.addIssue({ code: 'custom', message: 'format attendu "20/1,100/120"' });
-        return z.NEVER;
-      }
-      return windows;
-    }),
+  RIOT_RATE_LIMITS: rateLimitsSchema('20/1,100/120'),
 });
 
 export interface LolConfig {

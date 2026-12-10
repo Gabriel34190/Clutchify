@@ -59,6 +59,7 @@ Par défaut, `DATABASE_URL=pglite:./data/pglite` utilise **PGlite**, un vrai mot
 | `/admin export` | Export JSON de toutes les données du serveur |
 | `/admin import · template` | Import de joueurs ou d’un historique de matchs (CSV / JSON), modèles à remplir |
 | `/lol stats` | Rang, victoires et meilleurs champions League of Legends (API Riot ; module activé si `RIOT_API_KEY` est définie) |
+| `/cs2 stats` | Niveau, Elo et statistiques FACEIT d’un joueur CS2 (API FACEIT ; `FACEIT_API_KEY`) |
 
 ## Scripts
 
