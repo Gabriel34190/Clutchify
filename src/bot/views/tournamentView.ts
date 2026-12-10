@@ -41,6 +41,9 @@ export function tournamentButtons(t: Tournament) {
     new ButtonBuilder().setCustomId(cid('tn', 'teams', t.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(cid('tn', 'bracket', t.id)).setLabel(t.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(t.status === 'registration'),
   );
+  if (t.status === 'ongoing' || t.status === 'completed') {
+    row.addComponents(new ButtonBuilder().setCustomId(cid('tn', 'mvp', t.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Secondary));
+  }
   return row;
 }
 

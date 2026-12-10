@@ -50,7 +50,7 @@ import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '..
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
 import { slugify, tournamentChanged, writeTournamentFiles } from '../tournamentSync.js';
 import { importTournament, parseTournamentFile, snapshotToCsv, tournamentSnapshot } from '../../services/tournamentFiles.js';
-import { castVote, closeMvpPoll, getPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
+import { castVote, closeMvpPoll, getPoll, latestTournamentPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
 import { announceMvp, buildPollMessage } from '../views/mvpView.js';
 import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
 import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
@@ -508,6 +508,21 @@ export const tournamentComponents: ComponentHandler = {
       }
       case 'export': {
         await reply(i, { ephemeral: true, content: '📥 Fichiers du tournoi :', files: await tournamentAttachments(ctx, actor.guildId, args[0]!) });
+        return;
+      }
+      case 'mvp': {
+        // A vote is open: show it to whoever clicked (they can vote right here).
+        const current = await latestTournamentPoll(ctx.db, args[0]!);
+        if (current && current.status === 'open' && current.closesAt.getTime() > Date.now()) {
+          await reply(i, { ephemeral: true, ...(await buildPollMessage(ctx, current)) });
+          return;
+        }
+        // No vote yet: an organizer opens one (24 h) and posts it in this channel.
+        if (!isOrganizer(actor)) throw new UserError('Aucun vote MVP en cours pour ce tournoi. Un organisateur peut en lancer un avec ce bouton.');
+        const poll = await openMvpPoll(ctx.db, actor, { tournamentId: args[0]!, hours: 24 });
+        await reply(i, await buildPollMessage(ctx, poll));
+        const msg = await i.fetchReply();
+        await setPollMessage(ctx.db, poll.id, msg.channelId, msg.id);
         return;
       }
       case 'bracket': {

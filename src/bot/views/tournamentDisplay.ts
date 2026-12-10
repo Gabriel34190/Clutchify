@@ -109,5 +109,6 @@ export async function buildTournamentDisplay(ctx: AppContext, t: Tournament): Pr
     new ButtonBuilder().setCustomId(cid('tn', 'teams', t.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(cid('tn', 'export', t.id)).setLabel('Exporter CSV / JSON').setEmoji('📥').setStyle(ButtonStyle.Secondary),
   );
+  if (t.status === 'ongoing' || t.status === 'completed') row.addComponents(new ButtonBuilder().setCustomId(cid('tn', 'mvp', t.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Primary));
   return { embeds: embeds.slice(0, 10), files, components: [row] };
 }
