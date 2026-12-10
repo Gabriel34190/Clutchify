@@ -4,27 +4,27 @@ import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
 import { syncMemberRoles } from '../discord.js';
 import { reply } from '../respond.js';
-import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
+import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { infoEmbed, successEmbed, warningEmbed } from '../ui/embeds.js';
 
-const scope = (o: import('discord.js').SlashCommandStringOption) =>
-  o.setName('scope').setDescription('Portée').addChoices({ name: 'Ce serveur', value: 'guild' }, { name: 'Tous les serveurs Clutchify', value: 'all' });
+const scope = (option: import('discord.js').SlashCommandStringOption) =>
+  option.setName('scope').setDescription('Portée').addChoices({ name: 'Ce serveur', value: 'guild' }, { name: 'Tous les serveurs Clutchify', value: 'all' });
 
 const data = new SlashCommandBuilder()
   .setName('privacy')
   .setDescription('Tes données personnelles (RGPD)')
   .setContexts(InteractionContextType.Guild)
-  .addSubcommand((s) => s.setName('info').setDescription('Quelles données Clutchify conserve et pourquoi'))
-  .addSubcommand((s) => s.setName('export').setDescription('Télécharger toutes tes données (JSON)').addStringOption(scope))
-  .addSubcommand((s) => s.setName('delete').setDescription('Effacer tes données personnelles').addStringOption(scope));
+  .addSubcommand((subcommand) => subcommand.setName('info').setDescription('Quelles données Clutchify conserve et pourquoi'))
+  .addSubcommand((subcommand) => subcommand.setName('export').setDescription('Télécharger toutes tes données (JSON)').addStringOption(scope))
+  .addSubcommand((subcommand) => subcommand.setName('delete').setDescription('Effacer tes données personnelles').addStringOption(scope));
 
-async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise<void> {
-  const { actor } = await actorFrom(ctx, i);
-  const sub = i.options.getSubcommand();
-  const all = i.options.getString('scope') === 'all';
-  if (sub === 'info') {
-    const links = [ctx.config.PRIVACY_URL && `[Politique de confidentialité](${ctx.config.PRIVACY_URL})`, ctx.config.TERMS_URL && `[Conditions d’utilisation](${ctx.config.TERMS_URL})`].filter(Boolean).join(' · ');
-    await reply(i, {
+async function execute(context: AppContext, interaction: ChatInputCommandInteraction): Promise<void> {
+  const { actor } = await actorFrom(context, interaction);
+  const subcommandName = interaction.options.getSubcommand();
+  const all = interaction.options.getString('scope') === 'all';
+  if (subcommandName === 'info') {
+    const links = [context.config.PRIVACY_URL && `[Politique de confidentialité](${context.config.PRIVACY_URL})`, context.config.TERMS_URL && `[Conditions d’utilisation](${context.config.TERMS_URL})`].filter(Boolean).join(' · ');
+    await reply(interaction, {
       embeds: [
         infoEmbed('🔒 Tes données sur Clutchify').setDescription(
           [
@@ -41,13 +41,13 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
     });
     return;
   }
-  if (sub === 'export') {
-    const data = await exportUserData(ctx.db, i.user.id, all ? undefined : actor.guildId);
-    const file = new AttachmentBuilder(Buffer.from(JSON.stringify(data, null, 2), 'utf8'), { name: `clutchify-donnees-${i.user.id}.json` });
-    await reply(i, { embeds: [successEmbed('Export prêt', `Voici une copie de tes données (${all ? 'tous les serveurs' : 'ce serveur'}).`)], files: [file] });
+  if (subcommandName === 'export') {
+    const data = await exportUserData(context.db, interaction.user.id, all ? undefined : actor.guildId);
+    const file = new AttachmentBuilder(Buffer.from(JSON.stringify(data, null, 2), 'utf8'), { name: `clutchify-donnees-${interaction.user.id}.json` });
+    await reply(interaction, { embeds: [successEmbed('Export prêt', `Voici une copie de tes données (${all ? 'tous les serveurs' : 'ce serveur'}).`)], files: [file] });
     return;
   }
-  await reply(i, {
+  await reply(interaction, {
     embeds: [
       warningEmbed(
         'Effacer tes données ?',
@@ -56,8 +56,8 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
     ],
     components: [
       new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(cid('privacy', 'delete', all ? 'all' : 'guild')).setLabel('Tout effacer définitivement').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(cid('privacy', 'abort')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(customId('privacy', 'delete', all ? 'all' : 'guild')).setLabel('Tout effacer définitivement').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(customId('privacy', 'abort')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
       ),
     ],
   });
@@ -67,17 +67,17 @@ export const privacyCommand: SlashCommand = { data, defer: () => 'ephemeral', ex
 
 export const privacyComponents: ComponentHandler = {
   prefix: 'privacy',
-  async handle(ctx, i, action, args) {
-    if (!i.isButton()) return;
+  async handle(context, interaction, action, args) {
+    if (!interaction.isButton()) return;
     if (action === 'abort') {
-      await i.update({ embeds: [infoEmbed('Rien n’a été supprimé.')], components: [] });
+      await interaction.update({ embeds: [infoEmbed('Rien n’a été supprimé.')], components: [] });
       return;
     }
     if (action !== 'delete') return;
-    const { guild } = await actorFrom(ctx, i);
-    const res = await deleteUserData(ctx.db, i.user.id, args[0] === 'all' ? undefined : guild.id);
-    ctx.logger.info({ scope: args[0] }, 'user data erased on request');
-    await i.update({ embeds: [successEmbed('Données effacées', `${res.profiles} profil(s) et ${res.registrations} inscription(s) supprimés.`)], components: [] });
-    await syncMemberRoles(ctx, guild, [i.user.id]);
+    const { guild } = await actorFrom(context, interaction);
+    const deleted = await deleteUserData(context.db, interaction.user.id, args[0] === 'all' ? undefined : guild.id);
+    context.logger.info({ scope: args[0] }, 'user data erased on request');
+    await interaction.update({ embeds: [successEmbed('Données effacées', `${deleted.profiles} profil(s) et ${deleted.registrations} inscription(s) supprimés.`)], components: [] });
+    await syncMemberRoles(context, guild, [interaction.user.id]);
   },
 };

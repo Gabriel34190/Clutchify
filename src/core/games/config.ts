@@ -9,20 +9,20 @@ import '../../config/env.js'; // loads .env before any game reads process.env
 export const optionalSecret = z
   .string()
   .default('')
-  .transform((v) => v.trim());
+  .transform((value) => value.trim());
 
 /** `<GAME>_ENABLED`: on by default, "false"/"0"/"off"/"no" turns the module off. */
 export const enabledFlag = z
   .string()
   .default('true')
-  .transform((v) => !['0', 'false', 'off', 'no'].includes(v.trim().toLowerCase()));
+  .transform((value) => !['0', 'false', 'off', 'no'].includes(value.trim().toLowerCase()));
 
 export type ConfigResult<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 export function readGameConfig<S extends z.ZodType>(schema: S, env: NodeJS.ProcessEnv): ConfigResult<z.infer<S>> {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
-    return { ok: false, reason: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ') };
+    return { ok: false, reason: parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join(', ') };
   }
   return { ok: true, value: parsed.data };
 }

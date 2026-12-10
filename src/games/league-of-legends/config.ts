@@ -17,7 +17,7 @@ const schema = z.object({
   LOL_DEFAULT_PLATFORM: z
     .string()
     .default('euw1')
-    .transform((v) => v.trim().toLowerCase())
+    .transform((value) => value.trim().toLowerCase())
     .refine(isPlatform, 'serveur inconnu (ex. euw1, na1, kr)'),
   RIOT_RATE_LIMITS: rateLimitsSchema('20/1,100/120'),
 });
@@ -30,11 +30,11 @@ export interface LolConfig {
 }
 
 export function readLolConfig(env: NodeJS.ProcessEnv): ConfigResult<LolConfig> {
-  const r = readGameConfig(schema, env);
-  if (!r.ok) return r;
-  const v = r.value;
+  const result = readGameConfig(schema, env);
+  if (!result.ok) return result;
+  const settings = result.value;
   return {
     ok: true,
-    value: { enabled: v.LOL_ENABLED, apiKey: v.RIOT_API_KEY, defaultPlatform: v.LOL_DEFAULT_PLATFORM as Platform, rateLimits: v.RIOT_RATE_LIMITS },
+    value: { enabled: settings.LOL_ENABLED, apiKey: settings.RIOT_API_KEY, defaultPlatform: settings.LOL_DEFAULT_PLATFORM as Platform, rateLimits: settings.RIOT_RATE_LIMITS },
   };
 }

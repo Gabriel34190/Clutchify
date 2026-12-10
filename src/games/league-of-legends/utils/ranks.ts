@@ -21,12 +21,12 @@ export const QUEUES: Record<string, string> = {
   RANKED_FLEX_SR: 'Classé Flex',
 };
 
-export function rankName(e: Pick<LeagueEntry, 'tier' | 'rank'>): string {
-  const tier = TIERS[e.tier] ?? e.tier;
-  return APEX.has(e.tier) ? tier : `${tier} ${e.rank}`;
+export function rankName(entry: Pick<LeagueEntry, 'tier' | 'rank'>): string {
+  const tier = TIERS[entry.tier] ?? entry.tier;
+  return APEX.has(entry.tier) ? tier : `${tier} ${entry.rank}`;
 }
 
-export function winRatePct(wins: number, losses: number): number | undefined {
+export function winRatePercent(wins: number, losses: number): number | undefined {
   const games = wins + losses;
   return games > 0 ? (wins / games) * 100 : undefined;
 }

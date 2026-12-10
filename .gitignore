@@ -8,3 +8,4 @@ backups/
 coverage/
 *.log
 previews/
+.idea/

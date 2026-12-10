@@ -24,10 +24,10 @@ describe('card rendering', () => {
   });
 
   it('renders badges and brackets', async () => {
-    expect((await renderBadgeGrid('t', ACHIEVEMENTS.map((def) => ({ def, count: 1 })))).subarray(0, 4).equals(PNG)).toBe(true);
+    expect((await renderBadgeGrid('t', ACHIEVEMENTS.map((definition) => ({ definition, count: 1 })))).subarray(0, 4).equals(PNG)).toBe(true);
     const plan = planDoubleElimination(['a', 'b', 'c', 'd', 'e']);
-    const ms = plan.map((p, i) => ({ id: p.key, number: i + 1, stage: p.stage, round: p.round, position: p.position, team1Id: p.team1, team2Id: p.team2, nextMatchId: p.next?.key ?? null, nextSlot: p.next?.slot ?? null, status: p.team1 && p.team2 ? 'ready' : 'pending', score1: null, score2: null, winnerId: null, forfeit: false })) as unknown as Match[];
-    const img = renderBracketImage('Test', ms, new Map([['a', 'Alpha'], ['b', 'Bravo']]));
-    expect(img.subarray(0, 4).equals(PNG)).toBe(true);
+    const bracketMatches = plan.map((plannedMatch, index) => ({ id: plannedMatch.key, number: index + 1, stage: plannedMatch.stage, round: plannedMatch.round, position: plannedMatch.position, team1Id: plannedMatch.team1, team2Id: plannedMatch.team2, nextMatchId: plannedMatch.next?.key ?? null, nextSlot: plannedMatch.next?.slot ?? null, status: plannedMatch.team1 && plannedMatch.team2 ? 'ready' : 'pending', score1: null, score2: null, winnerId: null, forfeit: false })) as unknown as Match[];
+    const png = renderBracketImage('Test', bracketMatches, new Map([['a', 'Alpha'], ['b', 'Bravo']]));
+    expect(png.subarray(0, 4).equals(PNG)).toBe(true);
   });
 });

@@ -32,15 +32,15 @@ export interface HttpClientOptions {
   fetchImpl?: typeof fetch;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (durationMs: number) => new Promise((resolve) => setTimeout(resolve, durationMs));
 
 /** Retry-After (seconds or HTTP date) or X-RateLimit-Reset (seconds), in ms. */
 export function retryAfterMs(headers: Headers, now = Date.now()): number | undefined {
-  const ra = headers.get('retry-after');
-  if (ra) {
-    const secs = Number(ra);
-    if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
-    const date = Date.parse(ra);
+  const retryAfter = headers.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const date = Date.parse(retryAfter);
     if (!Number.isNaN(date)) return Math.max(0, date - now);
   }
   const reset = Number(headers.get('x-ratelimit-reset'));
@@ -56,38 +56,38 @@ export class HttpClient {
   private readonly maxRetryWaitMs: number;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(private readonly opts: HttpClientOptions) {
-    this.timeoutMs = opts.timeoutMs ?? 8_000;
-    this.maxRetryWaitMs = opts.maxRetryWaitMs ?? 3_000;
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+  constructor(private readonly options: HttpClientOptions) {
+    this.timeoutMs = options.timeoutMs ?? 8_000;
+    this.maxRetryWaitMs = options.maxRetryWaitMs ?? 3_000;
+    this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
   get provider(): string {
-    return this.opts.provider;
+    return this.options.provider;
   }
 
   /** GET a JSON document. `path` is appended to the base URL; query values are encoded. */
   async getJson<T = unknown>(path: string, query?: Record<string, string | number | undefined>): Promise<T> {
-    const url = new URL(this.opts.baseUrl.replace(/\/$/, '') + path);
-    for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
+    const url = new URL(this.options.baseUrl.replace(/\/$/, '') + path);
+    for (const [name, value] of Object.entries(query ?? {})) if (value !== undefined) url.searchParams.set(name, String(value));
     const href = url.toString();
 
     for (let attempt = 0; ; attempt++) {
       try {
-        await this.opts.limiter?.acquire();
-      } catch (e) {
-        if (e instanceof RateLimitExceededError) throw new HttpError('rate_limited', 429, href, undefined, e.retryAfterMs);
-        throw e;
+        await this.options.limiter?.acquire();
+      } catch (error) {
+        if (error instanceof RateLimitExceededError) throw new HttpError('rate_limited', 429, href, undefined, error.retryAfterMs);
+        throw error;
       }
 
-      let res: Response;
+      let response: Response;
       try {
-        res = await this.fetchImpl(href, {
-          headers: { Accept: 'application/json', ...this.opts.headers },
+        response = await this.fetchImpl(href, {
+          headers: { Accept: 'application/json', ...this.options.headers },
           signal: AbortSignal.timeout(this.timeoutMs),
         });
-      } catch (e) {
-        const kind: HttpFailure = (e as Error)?.name === 'TimeoutError' || (e as Error)?.name === 'AbortError' ? 'timeout' : 'network';
+      } catch (error) {
+        const kind: HttpFailure = (error as Error)?.name === 'TimeoutError' || (error as Error)?.name === 'AbortError' ? 'timeout' : 'network';
         if (attempt === 0) {
           await sleep(300);
           continue;
@@ -95,22 +95,22 @@ export class HttpClient {
         throw new HttpError(kind, 0, href);
       }
 
-      if (res.ok) return (await res.json()) as T;
+      if (response.ok) return (await response.json()) as T;
 
-      const body = await res.json().catch(() => undefined);
-      if (res.status === 429) {
-        const wait = retryAfterMs(res.headers);
+      const body = await response.json().catch(() => undefined);
+      if (response.status === 429) {
+        const wait = retryAfterMs(response.headers);
         if (attempt === 0 && wait !== undefined && wait <= this.maxRetryWaitMs) {
           await sleep(wait);
           continue;
         }
         throw new HttpError('rate_limited', 429, href, body, wait);
       }
-      if (res.status >= 500 && attempt === 0) {
+      if (response.status >= 500 && attempt === 0) {
         await sleep(500);
         continue;
       }
-      throw new HttpError('http', res.status, href, body);
+      throw new HttpError('http', response.status, href, body);
     }
   }
 }

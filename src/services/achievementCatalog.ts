@@ -4,7 +4,7 @@
  */
 export type BadgeIcon = 'trophy' | 'medal' | 'star' | 'crown' | 'flame' | 'bolt' | 'shield' | 'ticket' | 'target' | 'gem';
 
-export interface AchievementDef {
+export interface AchievementDefinition {
   code: string;
   name: string;
   description: string;
@@ -15,7 +15,7 @@ export interface AchievementDef {
   manual: boolean;
 }
 
-export const ACHIEVEMENTS: readonly AchievementDef[] = [
+export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
   { code: 'CHAMPION', name: 'Champion', description: 'A remporté un tournoi.', emoji: '🏆', color: '#facc15', icon: 'trophy', target: 'both', manual: false },
   { code: 'FINALIST', name: 'Finaliste', description: 'A terminé deuxième d’un tournoi.', emoji: '🥈', color: '#cbd5e1', icon: 'medal', target: 'both', manual: false },
   { code: 'UNDEFEATED', name: 'Invaincu', description: 'A remporté un tournoi sans perdre un seul match.', emoji: '🛡️', color: '#22d3ee', icon: 'shield', target: 'both', manual: false },
@@ -31,13 +31,13 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { code: 'FEAT', name: 'Exploit', description: 'Exploit particulier salué par les organisateurs.', emoji: '💎', color: '#2dd4bf', icon: 'gem', target: 'both', manual: true },
 ];
 
-const BY_CODE = new Map(ACHIEVEMENTS.map((a) => [a.code, a]));
+const BY_CODE = new Map(ACHIEVEMENTS.map((definition) => [definition.code, definition]));
 
-export function achievement(code: string): AchievementDef {
+export function achievement(code: string): AchievementDefinition {
   return BY_CODE.get(code) ?? { code, name: code, description: '', emoji: '🏅', color: '#a855f7', icon: 'medal', target: 'both', manual: true };
 }
 
-export const MANUAL_ACHIEVEMENTS = ACHIEVEMENTS.filter((a) => a.manual);
+export const MANUAL_ACHIEVEMENTS = ACHIEVEMENTS.filter((definition) => definition.manual);
 export const STREAK_THRESHOLDS: readonly [number, string][] = [
   [3, 'WIN_STREAK_3'],
   [5, 'WIN_STREAK_5'],

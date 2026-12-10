@@ -14,10 +14,10 @@ async function main(): Promise<void> {
   await runMigrations(handle);
   logger.info({ db: handle.kind }, 'base de données prête');
 
-  const { client, ctx } = createBot({ db: handle.db, config, logger });
+  const { client, context } = createBot({ db: handle.db, config, logger });
   let stopScheduler: (() => void) | undefined;
   client.once('clientReady', () => {
-    stopScheduler = startScheduler(ctx);
+    stopScheduler = startScheduler(context);
   });
 
   const api = config.API_ENABLED ? createApiServer({ db: handle.db, token: config.API_TOKEN, logger }) : null;
@@ -38,10 +38,10 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
-  process.on('unhandledRejection', (e) => logger.error({ err: e }, 'unhandled rejection'));
+  process.on('unhandledRejection', (error) => logger.error({ err: error }, 'unhandled rejection'));
 }
 
-main().catch((e) => {
-  logger.fatal({ err: e }, 'échec du démarrage');
+main().catch((error) => {
+  logger.fatal({ err: error }, 'échec du démarrage');
   process.exit(1);
 });

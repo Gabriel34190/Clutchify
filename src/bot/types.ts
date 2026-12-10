@@ -14,11 +14,11 @@ export interface SlashCommand {
    * How the router acknowledges the interaction before running the handler.
    * Return `false` from `defer` for commands that open a modal (must be the first response).
    */
-  defer?: (i: ChatInputCommandInteraction) => 'ephemeral' | 'public' | false;
+  defer?: (interaction: ChatInputCommandInteraction) => 'ephemeral' | 'public' | false;
   /** Rendering commands get a stricter rate limit. */
-  heavy?: (i: ChatInputCommandInteraction) => boolean;
-  execute: (ctx: AppContext, i: ChatInputCommandInteraction) => Promise<void>;
-  autocomplete?: (ctx: AppContext, i: AutocompleteInteraction) => Promise<void>;
+  heavy?: (interaction: ChatInputCommandInteraction) => boolean;
+  execute: (context: AppContext, interaction: ChatInputCommandInteraction) => Promise<void>;
+  autocomplete?: (context: AppContext, interaction: AutocompleteInteraction) => Promise<void>;
 }
 
 export type ComponentInteraction = ButtonInteraction | AnySelectMenuInteraction | ModalSubmitInteraction;
@@ -29,10 +29,10 @@ export type ComponentInteraction = ButtonInteraction | AnySelectMenuInteraction 
  */
 export interface ComponentHandler {
   prefix: string;
-  handle: (ctx: AppContext, i: ComponentInteraction, action: string, args: string[]) => Promise<void>;
+  handle: (context: AppContext, interaction: ComponentInteraction, action: string, args: string[]) => Promise<void>;
 }
 
-export const cid = (prefix: string, action: string, ...args: (string | number)[]): string => {
+export const customId = (prefix: string, action: string, ...args: (string | number)[]): string => {
   const id = ['cf', prefix, action, ...args].join(':');
   if (id.length > 100) throw new Error(`custom id too long: ${id}`);
   return id;

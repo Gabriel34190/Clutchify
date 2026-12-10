@@ -35,12 +35,12 @@ describe('validation', () => {
 });
 
 describe('permissions', () => {
-  const cfg = { botOwnerIds: ['1'], organizerRoleId: 'org' };
+  const permissionConfig = { botOwnerIds: ['1'], organizerRoleId: 'org' };
   it('resolves levels', () => {
-    expect(resolveLevel({ userId: '1', guildId: 'g', hasAdminPermission: false, roleIds: [] }, cfg)).toBe(Level.BOT_ADMIN);
-    expect(resolveLevel({ userId: '2', guildId: 'g', hasAdminPermission: true, roleIds: [] }, cfg)).toBe(Level.GUILD_ADMIN);
-    expect(resolveLevel({ userId: '3', guildId: 'g', hasAdminPermission: false, roleIds: ['org'] }, cfg)).toBe(Level.ORGANIZER);
-    expect(resolveLevel({ userId: '4', guildId: 'g', hasAdminPermission: false, roleIds: ['x'] }, cfg)).toBe(Level.MEMBER);
+    expect(resolveLevel({ userId: '1', guildId: 'g', hasAdminPermission: false, roleIds: [] }, permissionConfig)).toBe(Level.BOT_ADMIN);
+    expect(resolveLevel({ userId: '2', guildId: 'g', hasAdminPermission: true, roleIds: [] }, permissionConfig)).toBe(Level.GUILD_ADMIN);
+    expect(resolveLevel({ userId: '3', guildId: 'g', hasAdminPermission: false, roleIds: ['org'] }, permissionConfig)).toBe(Level.ORGANIZER);
+    expect(resolveLevel({ userId: '4', guildId: 'g', hasAdminPermission: false, roleIds: ['x'] }, permissionConfig)).toBe(Level.MEMBER);
   });
   it('team-scoped rights', () => {
     const member = { userId: '4', guildId: 'g', level: Level.MEMBER };

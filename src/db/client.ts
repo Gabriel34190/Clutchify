@@ -11,9 +11,9 @@ import * as schema from './schema.js';
  * schema and SQL migrations.
  */
 export type Db = NodePgDatabase<typeof schema>;
-export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Anything that can run queries: the db itself or a transaction. */
-export type DbOrTx = Db | Tx;
+export type DbOrTransaction = Db | Transaction;
 
 export interface DbHandle {
   db: Db;
@@ -23,7 +23,7 @@ export interface DbHandle {
 
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../drizzle');
 
-export async function createDb(url: string, opts: { ssl?: boolean } = {}): Promise<DbHandle> {
+export async function createDb(url: string, options: { ssl?: boolean } = {}): Promise<DbHandle> {
   if (url.startsWith('pglite:')) {
     const { PGlite } = await import('@electric-sql/pglite');
     const { drizzle } = await import('drizzle-orm/pglite');
@@ -38,16 +38,16 @@ export async function createDb(url: string, opts: { ssl?: boolean } = {}): Promi
     const db = drizzle(client, { schema }) as unknown as Db;
     return { db, kind: 'pglite', close: () => client.close() };
   }
-  const pg = await import('pg');
+  const postgres = await import('pg');
   const { drizzle } = await import('drizzle-orm/node-postgres');
-  const pool = new pg.default.Pool({
+  const pool = new postgres.default.Pool({
     connectionString: url,
     max: 10,
-    ssl: opts.ssl ? { rejectUnauthorized: false } : undefined,
+    ssl: options.ssl ? { rejectUnauthorized: false } : undefined,
   });
-  pool.on('error', (err) => {
+  pool.on('error', (error) => {
     // Imported lazily to keep this module free of config side effects in tests.
-    console.error('[db] idle client error', err.message);
+    console.error('[db] idle client error', error.message);
   });
   const db = drizzle(pool, { schema });
   return { db, kind: 'postgres', close: () => pool.end() };

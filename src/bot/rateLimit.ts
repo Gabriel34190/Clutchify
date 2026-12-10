@@ -9,19 +9,19 @@ export class RateLimiter {
 
   /** Returns 0 if allowed, otherwise the number of ms to wait. */
   take(key: string, now = Date.now()): number {
-    const h = this.hits.get(key);
-    if (!h || h.reset <= now) {
+    const entry = this.hits.get(key);
+    if (!entry || entry.reset <= now) {
       this.hits.set(key, { count: 1, reset: now + this.windowMs });
       if (this.hits.size > 10_000) this.sweep(now);
       return 0;
     }
-    if (h.count >= this.max) return h.reset - now;
-    h.count++;
+    if (entry.count >= this.max) return entry.reset - now;
+    entry.count++;
     return 0;
   }
 
   private sweep(now: number): void {
-    for (const [k, v] of this.hits) if (v.reset <= now) this.hits.delete(k);
+    for (const [key, entry] of this.hits) if (entry.reset <= now) this.hits.delete(key);
   }
 }
 
