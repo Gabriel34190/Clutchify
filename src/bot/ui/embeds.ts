@@ -91,7 +91,8 @@ export function matchLine(m: Match, teams: Map<string, Team>): string {
   if (m.status === 'completed') {
     if (!m.team2Id) score = '— exempt';
     else if (m.forfeit) score = m.winnerId === m.team1Id ? 'W – FF' : 'FF – W';
-    else score = `${m.score1 ?? 0} – ${m.score2 ?? 0}`;
+    else if (m.score1 === null || m.score2 === null) score = m.winnerId === m.team1Id ? 'V – D' : 'D – V';
+    else score = `${m.score1} – ${m.score2}`;
   } else if (m.status === 'reported') {
     score = `${m.reportedScore1} – ${m.reportedScore2} _(à confirmer)_`;
   }

@@ -1,6 +1,7 @@
-import { SlashCommandBuilder, PermissionFlagsBits, type ChatInputCommandInteraction, InteractionContextType } from 'discord.js';
+import { AttachmentBuilder, SlashCommandBuilder, PermissionFlagsBits, type ChatInputCommandInteraction, InteractionContextType } from 'discord.js';
 import { discordTime } from '../../lib/time.js';
 import { listAudit } from '../../services/audit.js';
+import { exportGuildData } from '../../services/exportData.js';
 import { assertLevel, Level } from '../../services/permissions.js';
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
@@ -19,10 +20,21 @@ const data = new SlashCommandBuilder()
       .setDescription('Journal des dernières actions')
       .addIntegerOption((o) => o.setName('limit').setDescription('Nombre d’entrées (max 50)').setMinValue(1).setMaxValue(50))
       .addUserOption((o) => o.setName('user').setDescription('Filtrer par auteur')),
-  );
+  )
+  .addSubcommand((s) => s.setName('export').setDescription('Télécharger toutes les données du serveur en JSON'));
 
 async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise<void> {
   const { actor } = await actorFrom(ctx, i);
+  if (i.options.getSubcommand() === 'export') {
+    assertLevel(actor, Level.GUILD_ADMIN, 'L’export est réservé aux administrateurs du serveur.');
+    const dump = await exportGuildData(ctx.db, actor.guildId);
+    const file = new AttachmentBuilder(Buffer.from(JSON.stringify(dump, null, 2), 'utf8'), { name: `clutchify-${actor.guildId}-${new Date().toISOString().slice(0, 10)}.json` });
+    await reply(i, {
+      embeds: [infoEmbed('📦 Export JSON', `${dump.teams.length} équipe(s) · ${dump.players.length} joueur(s) · ${dump.tournaments.length} tournoi(s) · ${dump.matches.length} match(s).\nCe fichier contient des identifiants Discord : garde-le privé.`)],
+      files: [file],
+    });
+    return;
+  }
   assertLevel(actor, Level.GUILD_ADMIN, 'Le journal est réservé aux administrateurs du serveur.');
   const user = i.options.getUser('user');
   let logs = await listAudit(ctx.db, actor.guildId, { limit: user ? 100 : (i.options.getInteger('limit') ?? 20) });

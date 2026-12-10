@@ -30,7 +30,9 @@ export async function replyPrivate(i: RepliableInteraction, payload: Omit<ReplyP
       await i.editReply(payload as InteractionEditReplyOptions);
       return;
     }
-    await i.deleteReply().catch(() => undefined);
+    // Public deferReply: drop the "thinking…" placeholder. After a component deferUpdate
+    // (ephemeral is null) the "reply" is the message holding the buttons: keep it.
+    if (i.ephemeral === false) await i.deleteReply().catch(() => undefined);
     await i.followUp({ ...payload, flags: MessageFlags.Ephemeral });
     return;
   }

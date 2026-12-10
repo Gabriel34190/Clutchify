@@ -30,7 +30,7 @@ export async function handleAutocomplete(ctx: AppContext, i: AutocompleteInterac
       return respond(i, list.map((t) => ({ name: `${t.name}${t.tag ? ` [${t.tag}]` : ''} · ${t.game}`, value: t.id })));
     }
     case 'tournament': {
-      const activeOnly = ['register', 'withdraw', 'start', 'result', 'forfeit', 'disqualify', 'cancel', 'entries', 'schedule'].includes(i.options.getSubcommand(false) ?? '');
+      const activeOnly = ['register', 'withdraw', 'start', 'live', 'result', 'forfeit', 'disqualify', 'cancel', 'entries', 'schedule'].includes(i.options.getSubcommand(false) ?? '');
       const list = await searchTournaments(ctx.db, i.guildId, q, { activeOnly });
       const status = { registration: 'inscriptions', ongoing: 'en cours', completed: 'terminé', cancelled: 'annulé' } as const;
       return respond(i, list.map((t) => ({ name: `${t.name} · ${FORMAT_LABELS[t.format]} · ${status[t.status]}`, value: t.id })));

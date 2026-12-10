@@ -776,31 +776,57 @@ async function grantTournamentAwards(tx: Tx, t: Tournament, ms: Match[], winnerI
  * Corrects a validated result. Allowed while no match depending on it has been played
  * (and, for league formats, while the next phase has not been generated).
  */
+/** Throws unless a validated match can still be changed; resets the grand-final rematch if needed. */
+async function prepareCorrection(tx: Tx, actor: Actor, m: Match): Promise<void> {
+  if (m.status !== 'completed' || !m.team1Id || !m.team2Id) throw new ConflictError('Seul un match validé (avec deux équipes) peut être corrigé.');
+  if (m.tournamentId) {
+    const t = await requireTournament(tx, actor.guildId, m.tournamentId);
+    if (t.status !== 'ongoing') throw new ConflictError('Le tournoi est terminé : ses résultats sont figés.');
+    for (const depId of [m.nextMatchId, m.loserNextMatchId]) {
+      if (!depId) continue;
+      const [dep] = await tx.select().from(matches).where(eq(matches.id, depId));
+      if (dep && (dep.status === 'completed' || dep.status === 'reported')) throw new ConflictError(`Impossible : le match suivant (#${dep.number}) a déjà été joué.`);
+    }
+    if (m.stage === 'grand_final') {
+      const [reset] = await tx.select().from(matches).where(and(eq(matches.tournamentId, t.id), eq(matches.stage, 'grand_final_reset')));
+      if (reset && (reset.status === 'completed' || reset.status === 'reported')) throw new ConflictError('La revanche de la grande finale a déjà été jouée.');
+      if (reset) await tx.update(matches).set({ team1Id: null, team2Id: null, status: 'pending' }).where(eq(matches.id, reset.id));
+    }
+    if (m.stage === 'swiss' && m.round < Number(t.state.currentRound ?? 1)) throw new ConflictError('La ronde suivante a déjà été générée : ce résultat est figé.');
+    if (m.stage === 'group' && t.state.playoffs) throw new ConflictError('Les playoffs ont déjà été générés : les résultats de groupes sont figés.');
+  }
+  await revokeMatchAwards(tx, actor.guildId, m.id);
+}
+
 export async function correctResult(db: DbOrTx, actor: Actor, matchId: string, score1: number, score2: number): Promise<ProgressReport> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs peuvent corriger un résultat.');
   return db.transaction(async (tx) => {
     const m = await lockMatch(tx, actor.guildId, matchId);
-    if (m.status !== 'completed' || !m.team1Id || !m.team2Id) throw new ConflictError('Seul un match validé (avec deux équipes) peut être corrigé.');
-    if (m.tournamentId) {
-      const t = await requireTournament(tx, actor.guildId, m.tournamentId);
-      if (t.status !== 'ongoing') throw new ConflictError('Le tournoi est terminé : ses résultats sont figés.');
-      for (const depId of [m.nextMatchId, m.loserNextMatchId]) {
-        if (!depId) continue;
-        const [dep] = await tx.select().from(matches).where(eq(matches.id, depId));
-        if (dep && (dep.status === 'completed' || dep.status === 'reported')) throw new ConflictError(`Impossible : le match suivant (#${dep.number}) a déjà été joué.`);
-      }
-      if (m.stage === 'grand_final') {
-        const [reset] = await tx.select().from(matches).where(and(eq(matches.tournamentId, t.id), eq(matches.stage, 'grand_final_reset')));
-        if (reset && (reset.status === 'completed' || reset.status === 'reported')) throw new ConflictError('La revanche de la grande finale a déjà été jouée.');
-        if (reset) await tx.update(matches).set({ team1Id: null, team2Id: null, status: 'pending' }).where(eq(matches.id, reset.id));
-      }
-      if (m.stage === 'swiss' && m.round < Number(t.state.currentRound ?? 1)) throw new ConflictError('La ronde suivante a déjà été générée : ce résultat est figé.');
-      if (m.stage === 'group' && t.state.playoffs) throw new ConflictError('Les playoffs ont déjà été générés : les résultats de groupes sont figés.');
-    }
-    await revokeMatchAwards(tx, actor.guildId, m.id);
+    await prepareCorrection(tx, actor, m);
     await audit(tx, { guildId: actor.guildId, actorId: actor.userId, action: 'match.correct', targetType: 'match', targetId: m.id, data: { from: [m.score1, m.score2, m.forfeit], to: [score1, score2] } });
     const winnerSlot = validateScore(m.bestOf, score1, score2);
     return completeMatch(tx, { ...m }, { winnerSlot, score1, score2, forfeit: false, validatedBy: actor.userId });
+  });
+}
+
+/**
+ * Live mode: an organizer designates the winner of a match with one click, without a score
+ * (no score is invented: score columns stay empty). Works on a match to play, and also on an
+ * already validated match to fix a misclick, as long as nothing depending on it was played.
+ */
+export async function setMatchWinner(db: DbOrTx, actor: Actor, matchId: string, winnerSlot: 1 | 2): Promise<ProgressReport> {
+  assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs désignent les vainqueurs.');
+  return db.transaction(async (tx) => {
+    const m = await lockMatch(tx, actor.guildId, matchId);
+    if (m.status === 'completed') {
+      await prepareCorrection(tx, actor, m);
+      await audit(tx, { guildId: actor.guildId, actorId: actor.userId, action: 'match.correct', targetType: 'match', targetId: m.id, data: { from: [m.winnerId], to: winnerSlot } });
+    } else if (m.status === 'ready' || m.status === 'reported') {
+      await audit(tx, { guildId: actor.guildId, actorId: actor.userId, action: 'match.validate', targetType: 'match', targetId: m.id, data: { winnerSlot } });
+    } else {
+      throw new ConflictError('Ce match ne peut pas encore être joué (adversaire inconnu).');
+    }
+    return completeMatch(tx, m, { winnerSlot, score1: null, score2: null, forfeit: false, validatedBy: actor.userId });
   });
 }
 

@@ -136,7 +136,7 @@ function drawMatchBox(ctx: Ctx, m: Match, x: number, y: number, names: Map<strin
     ctx.textAlign = 'right';
     ctx.fillStyle = won ? BRAND.violetBright : '#8b8fa3';
     ctx.font = display(18, 800);
-    const txt = m.status === 'completed' ? (m.forfeit ? (won ? 'W' : 'FF') : String(score ?? '')) : '';
+    const txt = m.status === 'completed' && m.team1Id && m.team2Id ? (m.forfeit ? (won ? 'W' : 'FF') : score === null ? (won ? 'W' : 'L') : String(score)) : '';
     ctx.fillText(txt, x + BOX_W - 12, ry + BOX_H / 4 + 7);
     ctx.textAlign = 'left';
   };

@@ -9,7 +9,7 @@ import { playerCommand } from './commands/player.js';
 import { privacyCommand, privacyComponents } from './commands/privacy.js';
 import { setupCommand, setupComponents } from './commands/setup.js';
 import { teamCommand, teamComponents } from './commands/team.js';
-import { matchReportComponents, tournamentCommand, tournamentComponents } from './commands/tournament.js';
+import { liveComponents, matchReportComponents, tournamentCommand, tournamentComponents } from './commands/tournament.js';
 import type { ComponentHandler, SlashCommand } from './types.js';
 import { cardComponents } from './views/cardShare.js';
 
@@ -36,6 +36,7 @@ export const COMPONENTS: ComponentHandler[] = [
   cardComponents,
   tournamentComponents,
   matchReportComponents,
+  liveComponents,
   eventComponents,
   privacyComponents,
 ];

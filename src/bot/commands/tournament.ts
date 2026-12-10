@@ -9,7 +9,7 @@ import {
   InteractionContextType,
 } from 'discord.js';
 import type { Guild, Match, Tournament, TournamentFormat } from '../../db/schema.js';
-import { UserError } from '../../lib/errors.js';
+import { isAppError, PermissionError, UserError } from '../../lib/errors.js';
 import { parseUserDate } from '../../lib/time.js';
 import { isOrganizer } from '../../services/permissions.js';
 import { findTeam, manageableTeams, requireTeam } from '../../services/teams.js';
@@ -30,6 +30,7 @@ import {
   reportResult,
   requireTournament,
   reviewEntry,
+  setMatchWinner,
   startTournament,
   teamNames,
   withdrawTeam,
@@ -41,6 +42,7 @@ import { announce, logToGuild, saveAttachment } from '../discord.js';
 import { reply } from '../respond.js';
 import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
+import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
 import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((f) => ({ name: FORMAT_LABELS[f], value: f }));
@@ -132,6 +134,12 @@ const data = new SlashCommandBuilder()
       .setDescription('Disqualifier une équipe (organisateurs)')
       .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
       .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('live')
+      .setDescription('Panneau live : ajouter les équipes, lancer, cliquer sur les vainqueurs (organisateurs)')
+      .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)),
   )
   .addSubcommand((s) => s.setName('cancel').setDescription('Annuler le tournoi (organisateurs)').addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)));
 
@@ -254,6 +262,11 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       });
       return;
     }
+    case 'live': {
+      if (!isOrganizer(actor)) throw new UserError('Le panneau live est réservé aux organisateurs.');
+      await reply(i, await buildLivePanel(ctx, await tournament()));
+      return;
+    }
     case 'bracket':
     case 'standings': {
       const t = await tournament();
@@ -327,8 +340,8 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
 
 export const tournamentCommand: SlashCommand = {
   data,
-  defer: (i) => (['info', 'list', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
-  heavy: (i) => ['bracket', 'standings'].includes(i.options.getSubcommand()),
+  defer: (i) => (['info', 'list', 'live', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
+  heavy: (i) => ['bracket', 'standings', 'live'].includes(i.options.getSubcommand()),
   execute,
 };
 
@@ -450,6 +463,85 @@ export const matchReportComponents: ComponentHandler = {
       const back = await disputeResult(ctx.db, actor, m.id);
       await i.update({ content: `⚠️ Score contesté par <@${i.user.id}>. Un organisateur doit valider le bon résultat.`, embeds: [brandEmbed().setDescription(matchLine(back, names))], components: [], allowedMentions: { parse: [] } });
       await logToGuild(ctx, guild, { embeds: [warningEmbed('Score contesté', `Match #${m.number} : le score déclaré a été contesté par <@${i.user.id}>. Validez le résultat avec \`/tournament result\`.`)] });
+    }
+  },
+};
+
+/** Live panel (`/tournament live`): organizers add teams, start, and click the winner of each match. */
+export const liveComponents: ComponentHandler = {
+  prefix: 'lv',
+  async handle(ctx, i, action, args) {
+    if (i.isModalSubmit()) return;
+    const { actor, guild } = await actorFrom(ctx, i);
+    if (!isOrganizer(actor)) throw new PermissionError('Seuls les organisateurs utilisent le panneau live.');
+    const refresh = async (tournamentId: string) => {
+      const t = await requireTournament(ctx.db, actor.guildId, tournamentId);
+      await i.editReply({ ...(await buildLivePanel(ctx, t)), attachments: [] });
+    };
+    switch (action) {
+      case 'ref': {
+        await i.deferUpdate();
+        await refresh(args[0]!);
+        return;
+      }
+      case 'add':
+      case 'rm': {
+        if (!i.isStringSelectMenu()) return;
+        await i.deferUpdate();
+        const errors: string[] = [];
+        for (const teamId of i.values) {
+          try {
+            if (action === 'add') await registerTeam(ctx.db, actor, args[0]!, teamId);
+            else await withdrawTeam(ctx.db, actor, args[0]!, teamId);
+          } catch (e) {
+            if (!isAppError(e)) throw e;
+            const team = await requireTeam(ctx.db, actor.guildId, teamId).catch(() => null);
+            errors.push(`**${team?.name ?? 'Équipe'}** : ${e.message}`);
+          }
+        }
+        await refresh(args[0]!);
+        if (errors.length) await i.followUp({ flags: MessageFlags.Ephemeral, embeds: [warningEmbed(action === 'add' ? 'Équipe(s) non ajoutée(s)' : 'Équipe(s) non retirée(s)', errors.join('\n').slice(0, 4000))] });
+        return;
+      }
+      case 'go': {
+        if (!i.isButton()) return;
+        await i.deferUpdate();
+        const res = await startTournament(ctx.db, actor, args[0]!, args[1] === 'r' ? 'random' : 'registration');
+        await i.editReply({ ...(await buildLivePanel(ctx, res.tournament)), attachments: [] });
+        return;
+      }
+      case 'w': {
+        if (!i.isButton()) return;
+        const [matchId, slot, panelMessageId] = args;
+        await i.deferUpdate();
+        const progress = await setMatchWinner(ctx.db, actor, matchId!, slot === '2' ? 2 : 1);
+        if (!progress.match.tournamentId) return;
+        const t = await requireTournament(ctx.db, actor.guildId, progress.match.tournamentId);
+        const panel = await buildLivePanel(ctx, t);
+        if (panelMessageId) {
+          // Correction prompt (ephemeral): close it, then refresh the panel message itself.
+          const names = await teamNames(ctx.db, [progress.match.winnerId]);
+          await i.editReply({ content: `✅ Corrigé : **${names.get(progress.match.winnerId!)?.name ?? '?'}** gagne le match #${progress.match.number}.`, embeds: [], components: [] });
+          if (i.channel && 'messages' in i.channel) {
+            await i.channel.messages.edit(panelMessageId, { ...panel, attachments: [] }).catch((e: unknown) => ctx.logger.warn({ err: e }, 'live panel refresh failed'));
+          }
+        } else {
+          await i.editReply({ ...panel, attachments: [] });
+        }
+        if (progress.completed) await announceProgress(ctx, guild, t, progress);
+        return;
+      }
+      case 'fix': {
+        if (!i.isStringSelectMenu()) return;
+        const m = await getMatch(ctx.db, actor.guildId, i.values[0]!);
+        const names = await teamNames(ctx.db, [m.team1Id, m.team2Id]);
+        await i.reply({
+          flags: MessageFlags.Ephemeral,
+          content: `✏️ Qui a vraiment gagné le match #${m.number} ? (actuellement : **${names.get(m.winnerId!)?.name ?? '?'}**)`,
+          components: [winnerButtons(m, names, i.message.id)],
+        });
+        return;
+      }
     }
   },
 };
