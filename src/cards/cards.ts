@@ -53,6 +53,8 @@ export interface TeamCardData {
   rank: { rank: number; of: number } | null;
   stats: { played: number; wins: number; losses: number; winRate: number | null; titles: number; tournaments: number };
   awards: { code: string; count: number }[];
+  /** Names of tournaments won, most recent first. */
+  titles?: string[];
   createdAt: Date;
 }
 
@@ -493,6 +495,16 @@ export async function renderTeamCard(data: TeamCardData, templateId: string): Pr
     ctx.fillStyle = t.textMuted;
     ctx.font = body(20, 600);
     ctx.fillText(`+ ${data.roster.length - roster.length} autre(s)`, x0, 476 + 5 * 50 + 20);
+  }
+
+  // Titles won (by tournament name), between the roster and the footer.
+  if (data.titles?.length) {
+    ctx.save();
+    ctx.fillStyle = '#facc15';
+    glow(ctx, 'rgba(250,204,21,0.55)', 12);
+    const more = data.titles.length > 4 ? `  +${data.titles.length - 4}` : '';
+    fitText(ctx, `TITRES : ${data.titles.slice(0, 4).join('  ·  ').toUpperCase()}${more}`, x0, 762, W - x0 - 80, 24, (s) => display(s, 800));
+    ctx.restore();
   }
 
   // Awards + footer.

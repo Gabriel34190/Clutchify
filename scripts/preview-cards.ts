@@ -51,6 +51,7 @@ for (const id of CARD_TEMPLATE_IDS) {
       rank: { rank: 1, of: 12 },
       stats: { played: 40, wins: 29, losses: 11, winRate: 72.5, titles: 3, tournaments: 7 },
       awards: [{ code: 'CHAMPION', count: 3 }, { code: 'UNDEFEATED', count: 1 }],
+      titles: ['Clutch Cup S2', 'Winter Major', 'Night League'],
       createdAt: new Date('2025-03-01'),
     },
     id,

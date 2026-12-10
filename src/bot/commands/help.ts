@@ -74,6 +74,7 @@ const SECTIONS: Section[] = [
       '`/tournament create` → `/tournament register` → `/tournament entries` (validation) → `/tournament start`',
       '`/tournament result` — un capitaine déclare, l’adversaire confirme (ou un organisateur valide directement)',
       '`/tournament live` — panneau en direct : ajouter les équipes, lancer, cliquer sur le vainqueur de chaque match',
+      '`/tournament style` — thème, couleur, néon, image de fond et logo du bracket (aperçu immédiat)',
       '`/tournament bracket` · `/tournament standings` · `/tournament matches`',
       '`/tournament forfeit` · `/tournament disqualify` · `/tournament cancel`',
       '`/match correct` · `/match schedule` · `/match mvp` — gestion des rencontres',

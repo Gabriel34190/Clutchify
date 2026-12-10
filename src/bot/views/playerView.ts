@@ -10,7 +10,7 @@ import { getMedia } from '../../services/media.js';
 import { getActiveMemberships, rosterMembership } from '../../services/players.js';
 import { playerStats, type StatsFilter } from '../../services/stats.js';
 import { ROLE_LABELS, transferHistory } from '../../services/teams.js';
-import { teamNames } from '../../services/tournaments.js';
+import { getTournament, teamNames } from '../../services/tournaments.js';
 import type { AppContext } from '../context.js';
 import { brandEmbed, field, pngAttachment, truncate, winRate } from '../ui/embeds.js';
 
@@ -61,11 +61,17 @@ export async function buildPlayerHistory(ctx: AppContext, player: Player): Promi
   const names = await teamNames(ctx.db, transfers.flatMap((t) => [t.fromTeamId, t.toTeamId]));
   const awardRows = await listAwards(ctx.db, player.guildId, { playerId: player.id });
   const titles = awardRows.filter((a) => ['CHAMPION', 'FINALIST', 'TOURNAMENT_MVP', 'UNDEFEATED'].includes(a.code));
+  const tournamentNames = new Map<string, string>();
+  for (const id of new Set(titles.map((a) => a.tournamentId).filter((x): x is string => !!x))) {
+    const t = await getTournament(ctx.db, player.guildId, id);
+    if (t) tournamentNames.set(id, t.name);
+  }
+  const where = (id: string | null) => (id && tournamentNames.has(id) ? ` — **${tournamentNames.get(id)}**` : '');
   return brandEmbed()
     .setTitle(`📜 Parcours — ${player.competitiveName}`)
     .addFields(
       field('🔁 Transferts', transfers.length ? transfers.map((t) => `${discordTime(t.createdAt, 'd')} · ${t.fromTeamId ? (names.get(t.fromTeamId)?.name ?? '?') : 'Agent libre'} → **${t.toTeamId ? (names.get(t.toTeamId)?.name ?? '?') : '—'}**`).join('\n') : '_Aucun transfert_', false),
-      field('🏆 Compétitions', titles.length ? titles.map((a) => `${discordTime(a.createdAt, 'd')} · ${achievement(a.code).emoji} ${achievement(a.code).name}`).join('\n') : '_Aucun titre pour le moment_', false),
+      field('🏆 Compétitions', titles.length ? titles.map((a) => `${discordTime(a.createdAt, 'd')} · ${achievement(a.code).emoji} ${achievement(a.code).name}${where(a.tournamentId)}`).join('\n') : '_Aucun titre pour le moment_', false),
     );
 }
 

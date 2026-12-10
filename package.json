@@ -14,6 +14,7 @@
     "commands:deploy": "tsx src/bot/deploy-commands.ts",
     "commands:deploy:prod": "node dist/bot/deploy-commands.js",
     "cards:preview": "tsx scripts/preview-cards.ts",
+    "brackets:preview": "tsx scripts/preview-brackets.ts",
     "assets:logo": "tsx scripts/export-logo.ts"
   },
   "author": "",

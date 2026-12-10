@@ -19,6 +19,7 @@ import {
 } from '../db/schema.js';
 import { ConflictError, isUniqueViolation, NotFoundError, PermissionError, UserError } from '../lib/errors.js';
 import { intInRange, optionalText, requireText, resolveGame } from '../lib/validation.js';
+import { BRACKET_THEMES, DEFAULT_BRACKET_THEME } from '../cards/bracketThemes.js';
 import { audit } from './audit.js';
 import { evaluateMatchAwards, grantAward, revokeMatchAwards } from './awards.js';
 import {
@@ -136,6 +137,15 @@ export interface TournamentInput {
   startsAt?: Date | null;
   logoMediaId?: string | null;
   bannerMediaId?: string | null;
+  bracketTheme?: string | null;
+  bracketColor?: number | null;
+  bracketNeon?: boolean | null;
+  bracketBgMediaId?: string | null;
+}
+
+function validateTheme(id: string): string {
+  if (!BRACKET_THEMES.some((t) => t.id === id)) throw new UserError(`Thème inconnu. Thèmes : ${BRACKET_THEMES.map((t) => t.label).join(', ')}.`);
+  return id;
 }
 
 function validateBestOf(v: number, field: string): number {
@@ -162,6 +172,10 @@ export async function createTournament(db: DbOrTx, actor: Actor, input: Tourname
     startsAt: input.startsAt ?? null,
     logoMediaId: input.logoMediaId ?? null,
     bannerMediaId: input.bannerMediaId ?? null,
+    bracketTheme: validateTheme(input.bracketTheme ?? DEFAULT_BRACKET_THEME.id),
+    bracketColor: input.bracketColor ?? null,
+    bracketNeon: input.bracketNeon ?? true,
+    bracketBgMediaId: input.bracketBgMediaId ?? null,
     createdBy: actor.userId,
   };
   if (input.format === 'swiss') {
@@ -271,6 +285,35 @@ export async function reviewEntry(db: DbOrTx, actor: Actor, entryId: number, app
     await audit(tx, { guildId: actor.guildId, actorId: actor.userId, action: approve ? 'tournament.entry_approve' : 'tournament.entry_reject', targetType: 'tournament', targetId: row.tournament.id, data: { team: row.team.id } });
     return { ...entry!, team: row.team };
   });
+}
+
+export interface BracketStyleInput {
+  theme?: string | null;
+  /** `null` resets to the theme colour; `undefined` keeps the current one. */
+  color?: number | null;
+  neon?: boolean | null;
+  /** `null` removes the background; `undefined` keeps it. */
+  backgroundMediaId?: string | null;
+  logoMediaId?: string | null;
+}
+
+/** Changes how the bracket image looks. Allowed at any time, even after the end (it is purely visual). */
+export async function updateBracketStyle(db: DbOrTx, actor: Actor, tournamentId: string, input: BracketStyleInput): Promise<Tournament> {
+  assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs personnalisent le bracket.');
+  const t = await requireTournament(db, actor.guildId, tournamentId);
+  const set: Partial<typeof tournaments.$inferInsert> = {};
+  if (input.theme) {
+    set.bracketTheme = validateTheme(input.theme);
+    if (input.color === undefined) set.bracketColor = null; // a new theme brings its own colour
+  }
+  if (input.color !== undefined) set.bracketColor = input.color;
+  if (input.neon !== undefined && input.neon !== null) set.bracketNeon = input.neon;
+  if (input.backgroundMediaId !== undefined) set.bracketBgMediaId = input.backgroundMediaId;
+  if (input.logoMediaId) set.logoMediaId = input.logoMediaId;
+  if (Object.keys(set).length === 0) return t;
+  const [row] = await db.update(tournaments).set(set).where(eq(tournaments.id, t.id)).returning();
+  await audit(db, { guildId: actor.guildId, actorId: actor.userId, action: 'tournament.style', targetType: 'tournament', targetId: t.id, data: { ...set } });
+  return row!;
 }
 
 export interface InfoMessageRef {

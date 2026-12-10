@@ -11,6 +11,8 @@ import {
 import type { Guild, Match, Tournament, TournamentFormat } from '../../db/schema.js';
 import { isAppError, PermissionError, UserError } from '../../lib/errors.js';
 import { parseUserDate } from '../../lib/time.js';
+import { colorToHex, parseColor } from '../../lib/validation.js';
+import { BRACKET_THEMES, bracketTheme } from '../../cards/bracketThemes.js';
 import { isOrganizer } from '../../services/permissions.js';
 import { findTeam, manageableTeams, requireTeam } from '../../services/teams.js';
 import {
@@ -31,6 +33,7 @@ import {
   requireTournament,
   reviewEntry,
   setMatchWinner,
+  updateBracketStyle,
   startTournament,
   teamNames,
   withdrawTeam,
@@ -43,10 +46,16 @@ import { reply } from '../respond.js';
 import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
-import { announceProgress, buildBracketView, buildTournamentInfo, refreshTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
+import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, refreshTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((f) => ({ name: FORMAT_LABELS[f], value: f }));
 const bestOf = [1, 3, 5, 7].map((n) => ({ name: `Bo${n}`, value: n }));
+const themeChoices = BRACKET_THEMES.map((t) => ({ name: t.label, value: t.id }));
+const optionalColor = (raw: string | null, field: string): number | null | undefined => {
+  if (raw === null) return undefined;
+  if (/^(aucune|none|non|-)$/i.test(raw.trim())) return null;
+  return parseColor(raw, field);
+};
 
 const data = new SlashCommandBuilder()
   .setName('tournament')
@@ -70,7 +79,11 @@ const data = new SlashCommandBuilder()
       .addIntegerOption((o) => o.setName('groups').setDescription('Groupes : nombre de groupes').setMinValue(1).setMaxValue(16))
       .addIntegerOption((o) => o.setName('advance_per_group').setDescription('Groupes + Playoffs : qualifiés par groupe').setMinValue(1).setMaxValue(8))
       .addAttachmentOption((o) => o.setName('logo').setDescription('Logo du tournoi'))
-      .addAttachmentOption((o) => o.setName('banner').setDescription('Bannière du tournoi')),
+      .addAttachmentOption((o) => o.setName('banner').setDescription('Bannière du tournoi'))
+      .addStringOption((o) => o.setName('bracket_theme').setDescription('Thème de couleur du bracket').addChoices(...themeChoices))
+      .addStringOption((o) => o.setName('bracket_color').setDescription('Couleur perso du bracket, ex. #ff2d95 (remplace celle du thème)').setMaxLength(7))
+      .addBooleanOption((o) => o.setName('bracket_neon').setDescription('Effet néon sur le bracket (oui par défaut)'))
+      .addAttachmentOption((o) => o.setName('bracket_background').setDescription('Image de fond du bracket')),
   )
   .addSubcommand((s) =>
     s
@@ -141,6 +154,18 @@ const data = new SlashCommandBuilder()
       .setDescription('Panneau live : ajouter les équipes, lancer, cliquer sur les vainqueurs (organisateurs)')
       .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)),
   )
+  .addSubcommand((s) =>
+    s
+      .setName('style')
+      .setDescription('Personnaliser le bracket : thème, couleur, néon, fond, logo (organisateurs)')
+      .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('theme').setDescription('Thème de couleur').addChoices(...themeChoices))
+      .addStringOption((o) => o.setName('color').setDescription('Couleur perso, ex. #ff2d95 ; « aucune » pour revenir au thème').setMaxLength(7))
+      .addBooleanOption((o) => o.setName('neon').setDescription('Effet néon'))
+      .addAttachmentOption((o) => o.setName('background').setDescription('Nouvelle image de fond'))
+      .addBooleanOption((o) => o.setName('remove_background').setDescription('Retirer l’image de fond'))
+      .addAttachmentOption((o) => o.setName('logo').setDescription('Logo du tournoi (affiché sur le bracket)')),
+  )
   .addSubcommand((s) => s.setName('cancel').setDescription('Annuler le tournoi (organisateurs)').addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)));
 
 function entriesView(t: Tournament, pending: EntryWithTeam[]) {
@@ -203,6 +228,10 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
         advancePerGroup: i.options.getInteger('advance_per_group'),
         logoMediaId: logo,
         bannerMediaId: banner,
+        bracketTheme: i.options.getString('bracket_theme'),
+        bracketColor: optionalColor(i.options.getString('bracket_color'), 'Couleur du bracket') ?? null,
+        bracketNeon: i.options.getBoolean('bracket_neon'),
+        bracketBgMediaId: await saveAttachment(ctx, actor.guildId, i.options.getAttachment('bracket_background'), 'bracket_background', i.user.id),
       });
       const info = await buildTournamentInfo(ctx, t);
       await reply(i, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Lance-le avec \`/tournament start\` quand les équipes sont validées.`, ...info, components: [tournamentButtons(t)] });
@@ -264,6 +293,33 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
           ),
         ],
       });
+      return;
+    }
+    case 'style': {
+      if (!isOrganizer(actor)) throw new UserError('Réservé aux organisateurs.');
+      const current = await tournament();
+      const color = optionalColor(i.options.getString('color'), 'Couleur');
+      const bg = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('background'), 'bracket_background', i.user.id);
+      const logo = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('logo'), 'tournament_logo', i.user.id);
+      const t = await updateBracketStyle(ctx.db, actor, current.id, {
+        theme: i.options.getString('theme'),
+        color,
+        neon: i.options.getBoolean('neon'),
+        backgroundMediaId: bg ?? (i.options.getBoolean('remove_background') ? null : undefined),
+        logoMediaId: logo,
+      });
+      const theme = bracketTheme(t.bracketTheme);
+      const lines = [
+        `Thème : **${theme.label}**${t.bracketColor !== null ? ` · couleur perso \`${colorToHex(t.bracketColor)}\`` : ''}`,
+        `Néon : **${t.bracketNeon ? 'activé' : 'désactivé'}** · Fond : **${t.bracketBgMediaId ? 'image perso' : 'dégradé du thème'}**`,
+        'Les logos des équipes s’affichent automatiquement (`/team edit`), et le champion reçoit sa couronne à la fin.',
+      ];
+      const preview = await buildBracketPreview(ctx, t);
+      const embed = brandEmbed(t.bracketColor ?? parseColor(theme.accent)).setTitle(`🎨 Style du bracket — ${t.name}`).setDescription(lines.join('\n'));
+      if (preview) embed.setImage('attachment://bracket.png');
+      else embed.setFooter({ text: 'Ce format se joue en classement : le style s’applique aux playoffs éventuels.' });
+      await reply(i, { embeds: [embed], files: preview ? [preview] : [] });
+      await refreshTournamentInfo(ctx, t.id);
       return;
     }
     case 'live': {
@@ -344,8 +400,8 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
 
 export const tournamentCommand: SlashCommand = {
   data,
-  defer: (i) => (['info', 'list', 'live', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
-  heavy: (i) => ['bracket', 'standings', 'live'].includes(i.options.getSubcommand()),
+  defer: (i) => (['info', 'list', 'live', 'style', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
+  heavy: (i) => ['bracket', 'standings', 'live', 'style'].includes(i.options.getSubcommand()),
   execute,
 };
 

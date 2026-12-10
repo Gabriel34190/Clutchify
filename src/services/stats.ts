@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { DbOrTx } from '../db/client.js';
 import { awards, matches, matchParticipants, players, teams, tournamentEntries, tournaments } from '../db/schema.js';
 
@@ -232,4 +232,23 @@ export async function teamRank(db: DbOrTx, guildId: string, teamId: string, game
   const idx = rows.findIndex((r) => r.id === teamId);
   if (idx === -1) return null;
   return { rank: idx + 1, of: rows.length };
+}
+
+export interface Honour {
+  tournamentId: string;
+  name: string;
+  game: string;
+  /** 1 = champion, 2 = finalist. */
+  place: 1 | 2;
+  completedAt: Date | null;
+}
+
+/** Tournaments a team won or finished second in, most recent first (from recorded results only). */
+export async function teamHonours(db: DbOrTx, guildId: string, teamId: string): Promise<Honour[]> {
+  const rows = await db
+    .select({ id: tournaments.id, name: tournaments.name, game: tournaments.game, winner: tournaments.winnerTeamId, completedAt: tournaments.completedAt })
+    .from(tournaments)
+    .where(and(eq(tournaments.guildId, guildId), eq(tournaments.status, 'completed'), or(eq(tournaments.winnerTeamId, teamId), eq(tournaments.runnerUpTeamId, teamId))))
+    .orderBy(sql`${tournaments.completedAt} desc nulls last`);
+  return rows.map((r) => ({ tournamentId: r.id, name: r.name, game: r.game, place: r.winner === teamId ? 1 : 2, completedAt: r.completedAt }));
 }

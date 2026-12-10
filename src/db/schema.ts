@@ -233,6 +233,11 @@ export const tournaments = pgTable(
     startsAt: ts('starts_at'),
     logoMediaId: uuid('logo_media_id').references(() => media.id, { onDelete: 'set null' }),
     bannerMediaId: uuid('banner_media_id').references(() => media.id, { onDelete: 'set null' }),
+    /** Bracket image style: preset theme, optional custom accent, neon glow, background picture. */
+    bracketTheme: text('bracket_theme').notNull().default('violet'),
+    bracketColor: integer('bracket_color'),
+    bracketNeon: boolean('bracket_neon').notNull().default(true),
+    bracketBgMediaId: uuid('bracket_bg_media_id').references(() => media.id, { onDelete: 'set null' }),
     winnerTeamId: uuid('winner_team_id').references(() => teams.id, { onDelete: 'set null' }),
     runnerUpTeamId: uuid('runner_up_team_id').references(() => teams.id, { onDelete: 'set null' }),
     /** Format-specific progress (e.g. current swiss round, playoffs generated). */

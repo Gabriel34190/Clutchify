@@ -8,7 +8,7 @@ import { achievement } from '../../services/achievementCatalog.js';
 import { listAudit } from '../../services/audit.js';
 import { listAwards } from '../../services/awards.js';
 import { getMedia } from '../../services/media.js';
-import { teamRank, teamStats } from '../../services/stats.js';
+import { teamHonours, teamRank, teamStats } from '../../services/stats.js';
 import { getRoster, recentTeamMatches, ROLE_LABELS, type RosterEntry } from '../../services/teams.js';
 import { teamNames } from '../../services/tournaments.js';
 import type { AppContext } from '../context.js';
@@ -33,7 +33,7 @@ export function teamButtons(team: Team) {
 
 /** Full team sheet: identity, roster, stats, ranking, honours, last results. */
 export async function buildTeamProfile(ctx: AppContext, team: Team): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
-  const [roster, stats, rank, awardRows, recent, logo, banner] = await Promise.all([
+  const [roster, stats, rank, awardRows, recent, logo, banner, honours] = await Promise.all([
     getRoster(ctx.db, team.id),
     teamStats(ctx.db, team.guildId, team.id),
     teamRank(ctx.db, team.guildId, team.id, team.game),
@@ -41,13 +41,21 @@ export async function buildTeamProfile(ctx: AppContext, team: Team): Promise<{ e
     recentTeamMatches(ctx.db, team.guildId, team.id, 5),
     getMedia(ctx.db, team.guildId, team.logoMediaId),
     getMedia(ctx.db, team.guildId, team.bannerMediaId),
+    teamHonours(ctx.db, team.guildId, team.id),
   ]);
   const captain = roster.find((r) => r.role === 'captain');
   const names = await teamNames(ctx.db, recent.flatMap((m) => [m.team1Id, m.team2Id]));
-  const teamAwards = awardRows.filter((a) => !a.playerId);
+  // Titles are listed by tournament name; other achievements go to "Distinctions".
+  const teamAwards = awardRows.filter((a) => !a.playerId && a.code !== 'CHAMPION' && a.code !== 'FINALIST');
   const counts = new Map<string, number>();
   for (const a of teamAwards) counts.set(a.code, (counts.get(a.code) ?? 0) + 1);
-  const palmares = [...counts.entries()].map(([code, n]) => `${achievement(code).emoji} ${achievement(code).name}${n > 1 ? ` ×${n}` : ''}`).join('\n');
+  const distinctions = [...counts.entries()].map(([code, n]) => `${achievement(code).emoji} ${achievement(code).name}${n > 1 ? ` ×${n}` : ''}`).join('\n');
+  const titles = honours.filter((h) => h.place === 1).length;
+  const honourLine = (h: (typeof honours)[number]) =>
+    `${h.place === 1 ? '🏆' : '🥈'} **${h.name}**${h.completedAt ? ` · ${h.completedAt.toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' })}` : ''}`;
+  const palmares = honours.length
+    ? [`${titles} titre(s) · ${honours.length - titles} finale(s)`, ...honours.slice(0, 8).map(honourLine), ...(honours.length > 8 ? [`… et ${honours.length - 8} autre(s)`] : [])].join('\n')
+    : `_Aucun titre pour le moment · ${stats.tournaments} tournoi(s) disputé(s)_`;
   const files: AttachmentBuilder[] = [];
   const e = brandEmbed(team.primaryColor ?? undefined)
     .setTitle(`${team.name}${team.tag ? ` [${team.tag}]` : ''}`)
@@ -59,7 +67,8 @@ export async function buildTeamProfile(ctx: AppContext, team: Team): Promise<{ e
       field('📊 Bilan', `${stats.wins}V – ${stats.losses}D (${stats.played} matchs)`),
       field('🎯 Win rate', winRate(stats.winRate)),
       field('🏅 Classement', rank ? `#${rank.rank} sur ${rank.of} (${team.game})` : 'Non classée'),
-      field('🏆 Palmarès', palmares || `${stats.titles} titre(s) · ${stats.tournaments} tournoi(s)`, false),
+      field('🏆 Palmarès', truncate(palmares, 1024), false),
+      ...(distinctions ? [field('🎖️ Distinctions', truncate(distinctions, 1024), false)] : []),
       field(`👥 Effectif (${roster.length})`, truncate(rosterText(roster), 1024), false),
       field('🕹️ Derniers résultats', recent.length ? recent.map((m) => matchLine(m, names)).join('\n') : '_Aucun match enregistré_', false),
     );
@@ -109,13 +118,14 @@ export async function buildTeamHistory(ctx: AppContext, team: Team): Promise<Emb
 }
 
 export async function renderTeamCardFor(ctx: AppContext, team: Team, template: string): Promise<Buffer> {
-  const [roster, stats, rank, awardRows, logo, banner] = await Promise.all([
+  const [roster, stats, rank, awardRows, logo, banner, honours] = await Promise.all([
     getRoster(ctx.db, team.id),
     teamStats(ctx.db, team.guildId, team.id),
     teamRank(ctx.db, team.guildId, team.id, team.game),
     listAwards(ctx.db, team.guildId, { teamId: team.id }),
     getMedia(ctx.db, team.guildId, team.logoMediaId),
     getMedia(ctx.db, team.guildId, team.bannerMediaId),
+    teamHonours(ctx.db, team.guildId, team.id),
   ]);
   const counts = new Map<string, number>();
   for (const a of awardRows.filter((x) => !x.playerId)) counts.set(a.code, (counts.get(a.code) ?? 0) + 1);
@@ -133,6 +143,7 @@ export async function renderTeamCardFor(ctx: AppContext, team: Team, template: s
       rank,
       stats: { played: stats.played, wins: stats.wins, losses: stats.losses, winRate: stats.winRate, titles: stats.titles, tournaments: stats.tournaments },
       awards: [...counts.entries()].map(([code, count]) => ({ code, count })),
+      titles: honours.filter((h) => h.place === 1).map((h) => h.name),
       createdAt: team.createdAt,
     },
     template,

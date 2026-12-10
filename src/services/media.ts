@@ -7,7 +7,7 @@ import { UserError } from '../lib/errors.js';
 export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
-export type MediaKind = 'team_logo' | 'team_banner' | 'player_avatar' | 'tournament_logo' | 'tournament_banner' | 'event_image';
+export type MediaKind = 'team_logo' | 'team_banner' | 'player_avatar' | 'tournament_logo' | 'tournament_banner' | 'bracket_background' | 'event_image';
 
 const MAX_DIMENSIONS: Record<MediaKind, { w: number; h: number }> = {
   team_logo: { w: 512, h: 512 },
@@ -15,6 +15,7 @@ const MAX_DIMENSIONS: Record<MediaKind, { w: number; h: number }> = {
   tournament_logo: { w: 512, h: 512 },
   team_banner: { w: 1600, h: 640 },
   tournament_banner: { w: 1600, h: 640 },
+  bracket_background: { w: 1920, h: 1080 },
   event_image: { w: 1600, h: 900 },
 };
 

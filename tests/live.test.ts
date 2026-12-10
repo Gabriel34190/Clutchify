@@ -100,3 +100,50 @@ describe('tournament card tracking', () => {
     expect(again!.state.currentRound).toBe(1);
   });
 });
+
+describe('bracket style & honours', () => {
+  it('saves the style at creation, updates it, and rejects unknown themes', async () => {
+    const { updateBracketStyle } = await import('../src/services/tournaments.js');
+    const t = await createTournament(h.db, organizer, { name: 'Style Cup', game: 'Valorant', format: 'single_elimination', maxTeams: 4, bracketTheme: 'gold', bracketNeon: false, bracketColor: 0xff2d95 });
+    expect([t.bracketTheme, t.bracketNeon, t.bracketColor]).toEqual(['gold', false, 0xff2d95]);
+    const themed = await updateBracketStyle(h.db, organizer, t.id, { theme: 'cyan' });
+    expect(themed.bracketTheme).toBe('cyan');
+    expect(themed.bracketColor).toBeNull(); // a new theme brings its own colour
+    const neon = await updateBracketStyle(h.db, organizer, t.id, { neon: true, color: 0x00ff00 });
+    expect([neon.bracketNeon, neon.bracketColor, neon.bracketTheme]).toEqual([true, 0x00ff00, 'cyan']);
+    await expect(updateBracketStyle(h.db, organizer, t.id, { theme: 'nope' })).rejects.toThrow(/Thème inconnu/);
+    await expect(updateBracketStyle(h.db, actor('300000000000000002'), t.id, { neon: false })).rejects.toBeInstanceOf(PermissionError);
+  });
+
+  it('lists the tournaments a team won or reached the final of, by name', async () => {
+    const { teamHonours } = await import('../src/services/stats.js');
+    const { t } = await liveCup('Honour Cup', 2);
+    const [final] = await listMatches(h.db, t.id);
+    await setMatchWinner(h.db, organizer, final!.id, 1);
+    const winner = await teamHonours(h.db, GUILD, final!.team1Id!);
+    const runner = await teamHonours(h.db, GUILD, final!.team2Id!);
+    expect(winner).toEqual([expect.objectContaining({ name: 'Honour Cup', place: 1 })]);
+    expect(runner).toEqual([expect.objectContaining({ name: 'Honour Cup', place: 2 })]);
+  });
+
+  it('renders a styled bracket with logos, background and a crowned champion', async () => {
+    const { renderBracketImage } = await import('../src/cards/bracketImage.js');
+    const { tryLoadImage } = await import('../src/cards/draw.js');
+    const { readFileSync } = await import('node:fs');
+    const { t } = await liveCup('Render Cup', 4);
+    for (let g = 0; g < 5; g++) {
+      const ready = (await listMatches(h.db, t.id)).find((m) => m.status === 'ready');
+      if (!ready) break;
+      await setMatchWinner(h.db, organizer, ready.id, 2);
+    }
+    const done = await getTournament(h.db, GUILD, t.id);
+    const ms = await listMatches(h.db, t.id);
+    const img = (await tryLoadImage(readFileSync('assets/logo.png')))!;
+    const names = new Map(ms.flatMap((m) => [m.team1Id, m.team2Id]).filter((x): x is string => !!x).map((id) => [id, `Team ${id.slice(0, 4)}`]));
+    for (const neon of [true, false]) {
+      const png = renderBracketImage(done!.name, ms, names, { neon, background: img, logos: new Map([[done!.winnerTeamId!, img]]), championId: done!.winnerTeamId, tournamentLogo: img, accent: '#22d3ee' });
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect(png.length).toBeGreaterThan(10_000);
+    }
+  });
+});

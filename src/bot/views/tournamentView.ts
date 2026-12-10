@@ -1,5 +1,8 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type AttachmentBuilder, type EmbedBuilder } from 'discord.js';
-import { renderBracketImage } from '../../cards/bracketImage.js';
+import { renderBracketImage, type BracketStyle } from '../../cards/bracketImage.js';
+import { bracketTheme } from '../../cards/bracketThemes.js';
+import { tryLoadImage } from '../../cards/draw.js';
+import { colorToHex } from '../../lib/validation.js';
 import { EMBED_COLORS } from '../../cards/theme.js';
 import { eq } from 'drizzle-orm';
 import { tournaments, type Guild, type Match, type Team, type Tournament } from '../../db/schema.js';
@@ -16,6 +19,7 @@ import {
   teamNames,
   type ProgressReport,
 } from '../../services/tournaments.js';
+import { planSingleElimination, sortPlanned } from '../../services/bracket.js';
 import type { AppContext } from '../context.js';
 import { announce } from '../discord.js';
 import { cid } from '../types.js';
@@ -38,6 +42,30 @@ export function tournamentButtons(t: Tournament) {
     new ButtonBuilder().setCustomId(cid('tn', 'bracket', t.id)).setLabel(t.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(t.status === 'registration'),
   );
   return row;
+}
+
+/** Bracket image style of a tournament: theme, custom colour, neon, background, team logos, champion. */
+export async function bracketStyleFor(ctx: AppContext, t: Tournament, teamList: Team[]): Promise<Partial<BracketStyle>> {
+  const theme = bracketTheme(t.bracketTheme);
+  const [background, tournamentLogo, ...logoImgs] = await Promise.all([
+    getMedia(ctx.db, t.guildId, t.bracketBgMediaId).then((m) => tryLoadImage(m?.data)),
+    getMedia(ctx.db, t.guildId, t.logoMediaId).then((m) => tryLoadImage(m?.data)),
+    ...teamList.map((team) => getMedia(ctx.db, t.guildId, team.logoMediaId).then((m) => tryLoadImage(m?.data))),
+  ]);
+  const logos = new Map<string, NonNullable<typeof background>>();
+  teamList.forEach((team, i) => {
+    const img = logoImgs[i];
+    if (img) logos.set(team.id, img);
+  });
+  return {
+    accent: t.bracketColor !== null ? colorToHex(t.bracketColor) : theme.accent,
+    bg: theme.bg,
+    neon: t.bracketNeon,
+    background,
+    tournamentLogo,
+    logos,
+    championId: t.status === 'completed' ? t.winnerTeamId : null,
+  };
 }
 
 export async function buildTournamentInfo(ctx: AppContext, t: Tournament): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
@@ -102,7 +130,7 @@ export async function buildBracketView(ctx: AppContext, t: Tournament): Promise<
   }
   if (hasElim) {
     const nameMap = new Map([...names.entries()].map(([id, team]) => [id, team.name]));
-    files.push(pngAttachment(renderBracketImage(t.name, ms, nameMap), 'bracket'));
+    files.push(pngAttachment(renderBracketImage(t.name, ms, nameMap, await bracketStyleFor(ctx, t, [...names.values()])), 'bracket'));
     e.setImage('attachment://bracket.png');
   }
   embeds.push(e);
@@ -140,10 +168,21 @@ export async function announceProgress(ctx: AppContext, g: Guild, t: Tournament 
       embeds.push(
         brandEmbed(EMBED_COLORS.gold)
           .setTitle(`👑 ${w?.name ?? 'Champion'} remporte ${t?.name ?? 'le tournoi'} !`)
-          .setDescription(`🥇 **${w?.name ?? '?'}**${r ? `\n🥈 ${r.name}` : ''}\n\nFélicitations ! Les badges ont été attribués automatiquement.`),
+          .setDescription(
+            `🥇 **${w?.name ?? '?'}**${r ? `\n🥈 ${r.name}` : ''}\n\n🏆 **${t?.name ?? 'Ce tournoi'}** rejoint le palmarès de **${w?.name ?? 'l’équipe'}**. Les badges ont été attribués automatiquement.`,
+          ),
       );
     }
-    await announce(ctx, g, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, allowedMentions: { users: mentions } });
+    const files: AttachmentBuilder[] = [];
+    if (report.completed) {
+      // Final bracket with the champion's crown.
+      const finalImage = await buildBracketPreview(ctx, report.completed.tournament).catch(() => null);
+      if (finalImage) {
+        files.push(finalImage);
+        embeds[embeds.length - 1]!.setImage('attachment://bracket.png');
+      }
+    }
+    await announce(ctx, g, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, allowedMentions: { users: mentions } });
     if (report.completed && t) await refreshTournamentInfo(ctx, t.id);
   } catch (e) {
     ctx.logger.warn({ err: e }, 'progress announcement failed');
@@ -171,4 +210,55 @@ export async function refreshTournamentInfo(ctx: AppContext, tournamentId: strin
   } catch (e) {
     ctx.logger.debug({ err: e, tournamentId }, 'tournament card refresh skipped');
   }
+}
+
+/**
+ * Bracket image with the tournament's style. Before the start, a preview is drawn from the
+ * registered teams (or placeholders) laid out as a single-elimination bracket.
+ */
+export async function buildBracketPreview(ctx: AppContext, t: Tournament): Promise<AttachmentBuilder | null> {
+  const real = await listMatches(ctx.db, t.id);
+  const hasElim = real.some((m) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(m.stage));
+  // League formats (round robin, swiss, groups) have no tree once started: nothing to draw.
+  if (!hasElim && real.length > 0) return null;
+  let ms: Match[] = real;
+  let teamList: Team[] = [];
+  const nameMap = new Map<string, string>();
+  if (hasElim) {
+    teamList = [...(await teamNames(ctx.db, real.flatMap((m) => [m.team1Id, m.team2Id]))).values()];
+    for (const team of teamList) nameMap.set(team.id, team.name);
+  } else {
+    const entries = await listEntries(ctx.db, t.id, ['approved', 'pending']);
+    teamList = entries.map((e) => e.team);
+    const ids = entries.map((e) => e.teamId);
+    for (const e of entries) nameMap.set(e.teamId, e.team.name);
+    const sample = ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL'];
+    while (ids.length < Math.min(8, Math.max(4, t.maxTeams))) {
+      const id = `00000000-0000-4000-8000-${String(ids.length).padStart(12, '0')}`;
+      nameMap.set(id, `Équipe ${sample[ids.length] ?? ids.length + 1}`);
+      ids.push(id);
+    }
+    const planned = sortPlanned(planSingleElimination(ids));
+    const keyToId = new Map(planned.map((p, i) => [p.key, `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`]));
+    ms = planned.map((p, i) => ({
+      id: keyToId.get(p.key)!,
+      number: i + 1,
+      stage: p.stage,
+      round: p.round,
+      position: p.position,
+      groupIndex: null,
+      bestOf: t.bestOf,
+      team1Id: p.team1,
+      team2Id: p.team2,
+      score1: null,
+      score2: null,
+      winnerId: null,
+      forfeit: false,
+      status: p.team1 && p.team2 ? 'ready' : 'pending',
+      nextMatchId: p.next ? keyToId.get(p.next.key)! : null,
+      nextSlot: p.next?.slot ?? null,
+    })) as unknown as Match[];
+  }
+  const style = await bracketStyleFor(ctx, t, teamList);
+  return pngAttachment(renderBracketImage(hasElim ? t.name : `${t.name} · aperçu`, ms, nameMap, style), 'bracket');
 }
