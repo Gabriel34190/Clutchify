@@ -15,6 +15,13 @@
       "when": 1796890269401,
       "tag": "0001_bracket_style",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796896140347,
+      "tag": "0002_mvp_votes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../db/client.js';
-import { auditLogs, awards, eventRegistrations, matchParticipants, media, players, teamMembers, transfers } from '../db/schema.js';
+import { auditLogs, awards, eventRegistrations, matchParticipants, media, mvpVotes, players, teamMembers, transfers } from '../db/schema.js';
 
 /**
  * GDPR tooling: right of access (export) and right to erasure (delete).
@@ -23,6 +23,10 @@ export async function exportUserData(db: DbOrTx, userId: string, guildId?: strin
     .select()
     .from(eventRegistrations)
     .where(guildId ? and(eq(eventRegistrations.userId, userId), eq(eventRegistrations.guildId, guildId)) : eq(eventRegistrations.userId, userId));
+  const votes = await db
+    .select({ guildId: mvpVotes.guildId, pollId: mvpVotes.pollId, playerId: mvpVotes.playerId, createdAt: mvpVotes.createdAt })
+    .from(mvpVotes)
+    .where(guildId ? and(eq(mvpVotes.voterId, userId), eq(mvpVotes.guildId, guildId)) : eq(mvpVotes.voterId, userId));
   const auditRows = await db
     .select({ guildId: auditLogs.guildId, action: auditLogs.action, targetType: auditLogs.targetType, targetId: auditLogs.targetId, createdAt: auditLogs.createdAt })
     .from(auditLogs)
@@ -37,6 +41,7 @@ export async function exportUserData(db: DbOrTx, userId: string, guildId?: strin
     awards: awardRows,
     transfers: transferRows,
     eventRegistrations: registrations,
+    mvpVotes: votes,
     actionsPerformed: auditRows,
   };
 }
@@ -59,6 +64,7 @@ export async function deleteUserData(db: DbOrTx, userId: string, guildId?: strin
       .delete(eventRegistrations)
       .where(guildId ? and(eq(eventRegistrations.userId, userId), eq(eventRegistrations.guildId, guildId)) : eq(eventRegistrations.userId, userId))
       .returning({ id: eventRegistrations.id });
+    await tx.delete(mvpVotes).where(guildId ? and(eq(mvpVotes.voterId, userId), eq(mvpVotes.guildId, guildId)) : eq(mvpVotes.voterId, userId));
     await tx
       .update(auditLogs)
       .set({ actorId: null })

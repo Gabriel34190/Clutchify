@@ -147,3 +147,10 @@ describe('bracket style & honours', () => {
     }
   });
 });
+
+describe('player labels', () => {
+  it('shows players by their Discord mention only', async () => {
+    const { playerLabel } = await import('../src/bot/views/teamView.js');
+    expect(playerLabel({ userId: '1' })).toBe('<@1>');
+  });
+});

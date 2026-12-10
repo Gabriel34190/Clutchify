@@ -7,6 +7,8 @@ import type { AppContext } from '../bot/context.js';
 import { postTo } from '../bot/discord.js';
 import { eventButtons } from '../bot/commands/event.js';
 import { brandEmbed } from '../bot/ui/embeds.js';
+import { closeDuePolls } from '../bot/views/mvpView.js';
+import { deleteTournamentFiles } from '../bot/tournamentSync.js';
 
 /** Data retention (documented in the privacy policy). */
 export const RETENTION = {
@@ -39,7 +41,8 @@ export async function sendDueReminders(ctx: AppContext, now = new Date()): Promi
 export async function runRetention(ctx: AppContext, now = new Date()): Promise<void> {
   const guilds = await purgeLeftGuilds(ctx.db, new Date(now.getTime() - RETENTION.leftGuildDays * 86_400_000));
   const logs = await purgeAuditOlderThan(ctx.db, new Date(now.getTime() - RETENTION.auditDays * 86_400_000));
-  if (guilds || logs) ctx.logger.info({ guilds, logs }, 'retention purge');
+  for (const id of guilds) await deleteTournamentFiles(ctx, id);
+  if (guilds.length || logs) ctx.logger.info({ guilds: guilds.length, logs }, 'retention purge');
 }
 
 /** Periodic jobs. Every job is idempotent and safe to run on several instances. */
@@ -48,10 +51,12 @@ export function startScheduler(ctx: AppContext): () => void {
     fn().catch((e) => ctx.logger.error({ err: e, job: name }, 'scheduled job failed'));
   };
   const reminders = setInterval(safe('reminders', () => sendDueReminders(ctx)), 60_000);
+  const polls = setInterval(safe('mvp-polls', () => closeDuePolls(ctx)), 60_000);
   const retention = setInterval(safe('retention', () => runRetention(ctx)), 6 * 3_600_000);
   setTimeout(safe('retention', () => runRetention(ctx)), 30_000).unref();
   return () => {
     clearInterval(reminders);
+    clearInterval(polls);
     clearInterval(retention);
   };
 }

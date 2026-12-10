@@ -46,7 +46,7 @@ export async function handleAutocomplete(ctx: AppContext, i: AutocompleteInterac
       const tId = i.options.getString('tournament');
       if (!tId || !/^[0-9a-f-]{36}$/i.test(tId)) return respond(i, [{ name: 'Choisis d’abord le tournoi', value: 'none' }]);
       const sub = i.options.getSubcommand(false);
-      const wanted = sub === 'correct' || sub === 'mvp' ? ['completed'] : ['ready', 'reported'];
+      const wanted = sub === 'correct' || sub === 'mvp' || sub === 'mvp-vote' ? ['completed'] : ['ready', 'reported'];
       const ms = (
         sub === 'result' || sub === 'forfeit'
           ? await openMatchesFor(ctx.db, (await actorFrom(ctx, i)).actor, tId)

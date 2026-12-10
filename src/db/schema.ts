@@ -420,6 +420,51 @@ export const awards = pgTable(
   ],
 );
 
+// ─── MVP votes ─────────────────────────────────────────────────────────────
+
+/** Community vote for the MVP of a tournament or of a match. */
+export const mvpPolls = pgTable(
+  'mvp_polls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    guildId: text('guild_id')
+      .notNull()
+      .references(() => guilds.id, { onDelete: 'cascade' }),
+    tournamentId: uuid('tournament_id').references(() => tournaments.id, { onDelete: 'cascade' }),
+    matchId: uuid('match_id').references(() => matches.id, { onDelete: 'cascade' }),
+    /** Player ids allowed as answers (max 25, a Discord menu limit). */
+    candidates: jsonb('candidates').$type<string[]>().notNull(),
+    channelId: text('channel_id'),
+    messageId: text('message_id'),
+    status: text('status').$type<'open' | 'closed'>().notNull().default('open'),
+    closesAt: ts('closes_at').notNull(),
+    winnerPlayerId: uuid('winner_player_id').references(() => players.id, { onDelete: 'set null' }),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    closedAt: ts('closed_at'),
+  },
+  (t) => [index('mvp_polls_guild_idx').on(t.guildId), index('mvp_polls_due_idx').on(t.status, t.closesAt)],
+);
+
+export const mvpVotes = pgTable(
+  'mvp_votes',
+  {
+    id: serial('id').primaryKey(),
+    guildId: text('guild_id')
+      .notNull()
+      .references(() => guilds.id, { onDelete: 'cascade' }),
+    pollId: uuid('poll_id')
+      .notNull()
+      .references(() => mvpPolls.id, { onDelete: 'cascade' }),
+    voterId: text('voter_id').notNull(),
+    playerId: uuid('player_id')
+      .notNull()
+      .references(() => players.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('mvp_votes_one_per_voter_uq').on(t.pollId, t.voterId)],
+);
+
 // ─── Audit log ─────────────────────────────────────────────────────────────
 export const auditLogs = pgTable(
   'audit_logs',
@@ -456,3 +501,4 @@ export type GuildEvent = typeof events.$inferSelect;
 export type EventType = (typeof eventTypeEnum.enumValues)[number];
 export type Award = typeof awards.$inferSelect;
 export type Media = typeof media.$inferSelect;
+export type MvpPoll = typeof mvpPolls.$inferSelect;

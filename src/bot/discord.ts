@@ -8,6 +8,7 @@ import {
   type MessageCreateOptions,
 } from 'discord.js';
 import type { Guild } from '../db/schema.js';
+import { UserError } from '../lib/errors.js';
 import { fetchAndNormalizeImage, storeMedia, type MediaKind } from '../services/media.js';
 import { userRosterStatus } from '../services/teams.js';
 import type { AppContext } from './context.js';
@@ -94,4 +95,23 @@ export function findWelcomeChannel(guild: DGuild): GuildTextBasedChannel | null 
     .filter((c): c is GuildTextBasedChannel => c.type === ChannelType.GuildText)
     .sort((a, b) => ('position' in a && 'position' in b ? (a.position as number) - (b.position as number) : 0));
   return channels.find(can) ?? null;
+}
+
+/** Max size of an imported CSV/JSON file. */
+export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Downloads an uploaded CSV/JSON attachment as text. Only Discord's CDN is contacted, and
+ * the size is capped (the file is parsed, never executed).
+ */
+export async function readAttachmentText(att: Attachment): Promise<string> {
+  if (!/\.(csv|json|txt)$/i.test(att.name)) throw new UserError('Envoie un fichier .csv ou .json.');
+  if (att.size > MAX_IMPORT_BYTES) throw new UserError('Fichier trop lourd (2 Mo maximum).');
+  const url = new URL(att.url);
+  if (url.protocol !== 'https:' || !['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname)) throw new UserError('Fichier refusé : il doit être envoyé directement sur Discord.');
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new UserError('Impossible de télécharger le fichier, réessaie.');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_IMPORT_BYTES) throw new UserError('Fichier trop lourd (2 Mo maximum).');
+  return buf.toString('utf8');
 }

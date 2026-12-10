@@ -9,6 +9,8 @@ import {
   matches,
   matchParticipants,
   media,
+  mvpPolls,
+  mvpVotes,
   players,
   teamMembers,
   teams,
@@ -46,6 +48,8 @@ export async function exportGuildData(db: DbOrTx, guildId: string) {
     eventRegistrations: await db.select().from(eventRegistrations).where(eq(eventRegistrations.guildId, guildId)),
     awards: await db.select().from(awards).where(eq(awards.guildId, guildId)),
     media: images.map(({ data, ...rest }) => ({ ...rest, bytes: data.length })),
+    mvpPolls: await db.select().from(mvpPolls).where(eq(mvpPolls.guildId, guildId)),
+    mvpVotes: await db.select().from(mvpVotes).where(eq(mvpVotes.guildId, guildId)),
     auditLogs: await db.select().from(auditLogs).where(eq(auditLogs.guildId, guildId)),
   };
 }

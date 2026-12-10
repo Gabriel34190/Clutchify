@@ -21,6 +21,7 @@ import { ConflictError, isUniqueViolation, NotFoundError, PermissionError, UserE
 import { intInRange, optionalText, requireText, resolveGame } from '../lib/validation.js';
 import { BRACKET_THEMES, DEFAULT_BRACKET_THEME } from '../cards/bracketThemes.js';
 import { audit } from './audit.js';
+import { teamStats } from './stats.js';
 import { evaluateMatchAwards, grantAward, revokeMatchAwards } from './awards.js';
 import {
   computeStandings,
@@ -63,6 +64,15 @@ export async function getTournament(db: DbOrTx, guildId: string, id: string): Pr
 export async function findTournament(db: DbOrTx, guildId: string, idOrName: string): Promise<Tournament> {
   const byId = await getTournament(db, guildId, idOrName);
   if (byId) return byId;
+  // Short id: the first 8 characters shown on tournament cards.
+  if (/^[0-9a-f]{8}$/i.test(idOrName.trim())) {
+    const [short] = await db
+      .select()
+      .from(tournaments)
+      .where(and(eq(tournaments.guildId, guildId), sql`${tournaments.id}::text like ${`${idOrName.trim().toLowerCase()}%`}`))
+      .limit(2);
+    if (short) return short;
+  }
   const rows = await db
     .select()
     .from(tournaments)
@@ -382,7 +392,25 @@ async function insertPlanned(tx: Tx, t: Tournament, planned: PlannedMatch[], sta
   return tx.insert(matches).values(rows).returning();
 }
 
-export async function startTournament(db: DbOrTx, actor: Actor, tournamentId: string, seeding: 'registration' | 'random' = 'registration'): Promise<{ tournament: Tournament; matches: Match[] }> {
+export type Seeding = 'registration' | 'random' | 'stats';
+
+/**
+ * Strength used for "stats" seeding, from recorded results on the tournament's game:
+ * smoothed win rate (wins+1)/(played+2), so a 1-0 newcomer does not outrank a 30-10 team,
+ * plus a small bonus per title. Ties are broken at random.
+ */
+export async function teamStrength(db: DbOrTx, guildId: string, teamId: string, game: string): Promise<number> {
+  const s = await teamStats(db, guildId, teamId, { game });
+  return (s.wins + 1) / (s.played + 2) + 0.02 * s.titles;
+}
+
+async function seedByStrength(db: DbOrTx, t: Tournament, entries: EntryWithTeam[]): Promise<EntryWithTeam[]> {
+  const scored = await Promise.all(shuffle(entries).map(async (e) => ({ e, score: await teamStrength(db, t.guildId, e.teamId, t.game) })));
+  // Strongest first: brackets put top seeds apart, and groups are filled in a snake (1-8, 2-7…) so pools are balanced.
+  return scored.sort((a, b) => b.score - a.score).map((x) => x.e);
+}
+
+export async function startTournament(db: DbOrTx, actor: Actor, tournamentId: string, seeding: Seeding = 'registration'): Promise<{ tournament: Tournament; matches: Match[] }> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs peuvent lancer un tournoi.');
   return db.transaction(async (tx) => {
     const [t] = await tx.select().from(tournaments).where(and(eq(tournaments.guildId, actor.guildId), eq(tournaments.id, tournamentId))).for('update');
@@ -391,6 +419,7 @@ export async function startTournament(db: DbOrTx, actor: Actor, tournamentId: st
     let entries = await listEntries(tx, t.id, ['approved']);
     if (entries.length < 2) throw new UserError('Il faut au moins 2 équipes validées pour lancer le tournoi.');
     if (seeding === 'random') entries = shuffle(entries);
+    if (seeding === 'stats') entries = await seedByStrength(tx, t, entries);
     const seeded = entries.map((e) => e.team.id);
     for (const [i, e] of entries.entries()) await tx.update(tournamentEntries).set({ seed: i + 1 }).where(eq(tournamentEntries.id, e.id));
     // Pending registrations are closed with the start.
@@ -950,7 +979,7 @@ export async function openMatchesFor(db: DbOrTx, actor: Actor, tournamentId: str
 export async function recordStandaloneMatch(
   db: DbOrTx,
   actor: Actor,
-  input: { team1Id: string; team2Id: string; score1: number; score2: number; kind: 'scrim' | 'friendly'; bestOf?: number },
+  input: { team1Id: string; team2Id: string; score1: number; score2: number; kind: 'scrim' | 'friendly'; bestOf?: number; playedAt?: Date | null },
 ): Promise<ProgressReport> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs enregistrent les résultats officiels.');
   if (input.team1Id === input.team2Id) throw new UserError('Une équipe ne peut pas jouer contre elle-même.');
@@ -965,6 +994,11 @@ export async function recordStandaloneMatch(
       .values({ guildId: actor.guildId, kind: input.kind, game: t1.game, bestOf, team1Id: t1.id, team2Id: t2.id, status: 'ready', stage: 'main' })
       .returning();
     const report = await completeMatch(tx, m!, { winnerSlot, score1: input.score1, score2: input.score2, forfeit: false, validatedBy: actor.userId });
+    if (input.playedAt) {
+      // Imported history keeps its real date.
+      const [dated] = await tx.update(matches).set({ completedAt: input.playedAt, createdAt: input.playedAt }).where(eq(matches.id, m!.id)).returning();
+      report.match = dated!;
+    }
     await audit(tx, { guildId: actor.guildId, actorId: actor.userId, action: 'match.record', targetType: 'match', targetId: m!.id, data: { kind: input.kind, score: [input.score1, input.score2] } });
     return report;
   });

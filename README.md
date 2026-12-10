@@ -49,7 +49,7 @@ Par défaut, `DATABASE_URL=pglite:./data/pglite` utilise **PGlite**, un vrai mot
 | `/setup` · `/config` | Configuration guidée / directe (administrateurs) |
 | `/team create · profile · edit · delete · roster · add · remove · role · captain · leave · history · card · list` | Équipes |
 | `/player register · profile · edit · card · stats · history · transfer · rating` | Joueurs |
-| `/tournament create · list · info · register · withdraw · entries · start · live · style · bracket · matches · result · forfeit · standings · disqualify · cancel` | Tournois |
+| `/tournament create · list · info · register · withdraw · entries · start · live · style · display · export · import · mvp-vote · bracket · matches · result · forfeit · standings · disqualify · cancel` | Tournois |
 | `/match record · correct · mvp · schedule · history` | Rencontres (scrims, amicaux, corrections) |
 | `/event create · list · info · register · unregister · participants · cancel · complete` | Événements |
 | `/leaderboard` | Classements |
@@ -57,6 +57,7 @@ Par défaut, `DATABASE_URL=pglite:./data/pglite` utilise **PGlite**, un vrai mot
 | `/privacy info · export · delete` | Données personnelles |
 | `/admin audit` | Journal d’administration |
 | `/admin export` | Export JSON de toutes les données du serveur |
+| `/admin import · template` | Import de joueurs ou d’un historique de matchs (CSV / JSON), modèles à remplir |
 
 ## Scripts
 

@@ -30,7 +30,11 @@ describe('slash command definitions', () => {
           else expect(seenOptional, `${cmd.name}/${s.name}/${o.name} required after optional`).toBe(false);
         }
       }
-      expect(JSON.stringify(cmd).length).toBeLessThan(8000);
+      // Discord counts the characters of every name, description and choice (name + value): 8000 max.
+      type Node = { name?: string; description?: string; options?: Node[]; choices?: { name: string; value: unknown }[] };
+      const chars = (n: Node): number =>
+        (n.name?.length ?? 0) + (n.description?.length ?? 0) + (n.choices ?? []).reduce((t, c) => t + c.name.length + String(c.value).length, 0) + (n.options ?? []).reduce((t, o) => t + chars(o), 0);
+      expect(chars(cmd as Node), cmd.name).toBeLessThanOrEqual(8000);
     }
   });
 

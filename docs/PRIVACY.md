@@ -22,6 +22,8 @@ Chaque serveur Discord qui utilise Clutchify est administré par ses propres adm
 | Équipes | Appartenances, rôles dans l’équipe, dates d’arrivée et de départ, transferts | Actions des capitaines, managers et organisateurs |
 | Compétition | Résultats des matchs validés, compositions d’équipe au moment de la validation, inscriptions aux tournois, récompenses, note générale attribuée par un organisateur | Actions des organisateurs et capitaines |
 | Événements | Inscriptions aux événements | Vos inscriptions |
+| Votes MVP | Le joueur pour lequel vous avez voté (un vote par vote MVP) | Votre vote |
+| Imports | Profils et résultats importés depuis un fichier CSV/JSON | Fichier fourni par un organisateur |
 | Journal d’administration | Auteur, type d’action, cible et date des actions de gestion (création d’équipe, validation de score, etc.) | Généré automatiquement |
 
 **Clutchify ne collecte pas** : votre mot de passe Discord, votre adresse e-mail, le contenu de vos messages, la liste des membres du serveur. Le bot n’utilise aucun « intent » privilégié de Discord.
@@ -50,6 +52,7 @@ Les profils, équipes, résultats, classements et cartes sont visibles par les m
 | Données | Durée |
 |---|---|
 | Profil, équipes, résultats, récompenses, inscriptions | Tant que le bot est présent sur le serveur, jusqu’à votre demande d’effacement ou la réinitialisation du serveur par un administrateur (`/config reset`) |
+| Fichiers de tournoi (CSV/JSON, noms d’équipes et résultats, aucune donnée de joueur) | Comme les données du tournoi ; supprimés avec les données du serveur |
 | Toutes les données d’un serveur après retrait du bot | Supprimées automatiquement **30 jours** après le retrait |
 | Journal d’administration | Supprimé automatiquement après **365 jours** |
 | Sauvegardes | 14 jours (rotation des 14 dernières sauvegardes quotidiennes) |
@@ -60,7 +63,7 @@ Conformément au RGPD, vous disposez des droits d’accès, de rectification, d�
 
 - **Accès / portabilité** : `/privacy export` vous envoie, en privé, un fichier JSON contenant vos données (pour le serveur courant ou pour tous les serveurs).
 - **Rectification** : `/player edit`.
-- **Effacement** : `/privacy delete` supprime définitivement votre profil, vos appartenances aux équipes, votre historique individuel, vos récompenses et vos inscriptions (serveur courant ou tous les serveurs) ; votre identifiant est retiré du journal d’administration. Les résultats collectifs des équipes (score d’un match entre deux équipes) ne sont pas des données personnelles et sont conservés.
+- **Effacement** : `/privacy delete` supprime définitivement votre profil, vos appartenances aux équipes, votre historique individuel, vos récompenses, vos inscriptions et vos votes MVP (serveur courant ou tous les serveurs) ; votre identifiant est retiré du journal d’administration. Les résultats collectifs des équipes (score d’un match entre deux équipes) ne sont pas des données personnelles et sont conservés.
 - **Autres demandes** : ouvrez une demande via les [issues GitHub du projet](https://github.com/Gabriel34190/Clutchify/issues). Réponse sous un mois au plus.
 
 Vous pouvez introduire une réclamation auprès de l’autorité de protection des données de votre pays (en France : la CNIL, www.cnil.fr).

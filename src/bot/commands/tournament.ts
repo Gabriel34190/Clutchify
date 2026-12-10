@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
@@ -33,6 +34,7 @@ import {
   requireTournament,
   reviewEntry,
   setMatchWinner,
+  type Seeding,
   updateBracketStyle,
   startTournament,
   teamNames,
@@ -41,15 +43,32 @@ import {
 } from '../../services/tournaments.js';
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
-import { announce, logToGuild, saveAttachment } from '../discord.js';
+import { announce, logToGuild, readAttachmentText, saveAttachment } from '../discord.js';
 import { reply } from '../respond.js';
 import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
-import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, refreshTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
+import { slugify, tournamentChanged, writeTournamentFiles } from '../tournamentSync.js';
+import { importTournament, parseTournamentFile, snapshotToCsv, tournamentSnapshot } from '../../services/tournamentFiles.js';
+import { castVote, closeMvpPoll, getPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
+import { announceMvp, buildPollMessage } from '../views/mvpView.js';
+import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
+import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((f) => ({ name: FORMAT_LABELS[f], value: f }));
 const bestOf = [1, 3, 5, 7].map((n) => ({ name: `Bo${n}`, value: n }));
+const SEEDING_LABELS: Record<Seeding, string> = { registration: 'ordre d’inscription', random: 'tirage au sort', stats: 'selon les stats (poules équilibrées)' };
+const seedingFromCode = (code: string | undefined): Seeding => (code === 'r' ? 'random' : code === 'x' ? 'stats' : 'registration');
+
+/** CSV + JSON files of a tournament, as Discord attachments. */
+async function tournamentAttachments(ctx: AppContext, guildId: string, tournamentId: string, format: 'csv' | 'json' | 'both' = 'both'): Promise<AttachmentBuilder[]> {
+  const snap = await tournamentSnapshot(ctx.db, guildId, tournamentId);
+  const base = `${slugify(snap.tournament.name)}-${tournamentId.slice(0, 8)}`;
+  const out: AttachmentBuilder[] = [];
+  if (format !== 'json') out.push(new AttachmentBuilder(Buffer.from(snapshotToCsv(snap), 'utf8'), { name: `${base}.csv` }));
+  if (format !== 'csv') out.push(new AttachmentBuilder(Buffer.from(JSON.stringify(snap, null, 2), 'utf8'), { name: `${base}.json` }));
+  return out;
+}
 const themeChoices = BRACKET_THEMES.map((t) => ({ name: t.label, value: t.id }));
 const optionalColor = (raw: string | null, field: string): number | null | undefined => {
   if (raw === null) return undefined;
@@ -118,7 +137,7 @@ const data = new SlashCommandBuilder()
       .setDescription('Lancer le tournoi et générer le bracket (organisateurs)')
       .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
       .addStringOption((o) =>
-        o.setName('seeding').setDescription('Têtes de série').addChoices({ name: 'Ordre d’inscription', value: 'registration' }, { name: 'Tirage au sort', value: 'random' }),
+        o.setName('seeding').setDescription('Têtes de série').addChoices({ name: 'Ordre d’inscription', value: 'registration' }, { name: 'Tirage au sort', value: 'random' }, { name: 'Selon les stats (poules équilibrées)', value: 'stats' }),
       ),
   )
   .addSubcommand((s) => s.setName('bracket').setDescription('Bracket / classement').addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)))
@@ -165,6 +184,33 @@ const data = new SlashCommandBuilder()
       .addAttachmentOption((o) => o.setName('background').setDescription('Nouvelle image de fond'))
       .addBooleanOption((o) => o.setName('remove_background').setDescription('Retirer l’image de fond'))
       .addAttachmentOption((o) => o.setName('logo').setDescription('Logo du tournoi (affiché sur le bracket)')),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('display')
+      .setDescription('Affichage complet d’un tournoi (par nom ou ID)')
+      .addStringOption((o) => o.setName('tournament').setDescription('Tournoi (nom ou ID à 8 caractères)').setRequired(true).setAutocomplete(true)),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('export')
+      .setDescription('Télécharger le tournoi en CSV et/ou JSON')
+      .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('format').setDescription('Format').addChoices({ name: 'CSV + JSON', value: 'both' }, { name: 'CSV (Excel)', value: 'csv' }, { name: 'JSON', value: 'json' })),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('import')
+      .setDescription('Reprendre un tournoi depuis un fichier CSV ou JSON (organisateurs)')
+      .addAttachmentOption((o) => o.setName('file').setDescription('Fichier .csv ou .json (export Clutchify)').setRequired(true)),
+  )
+  .addSubcommand((s) =>
+    s
+      .setName('mvp-vote')
+      .setDescription('Lancer un vote de la communauté pour le MVP (organisateurs)')
+      .addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('match').setDescription('Un match précis (sinon : MVP du tournoi)').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('hours').setDescription('Durée du vote en heures (24 par défaut)').setMinValue(1).setMaxValue(168)),
   )
   .addSubcommand((s) => s.setName('cancel').setDescription('Annuler le tournoi (organisateurs)').addStringOption((o) => o.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true)));
 
@@ -254,7 +300,7 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       const t = await tournament();
       const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
       const entry = await registerTeam(ctx.db, actor, t.id, team.id);
-      await refreshTournamentInfo(ctx, t.id);
+      await tournamentChanged(ctx, actor.guildId, t.id);
       if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
       await reply(i, { embeds: [successEmbed('Inscription enregistrée', entry.status === 'approved' ? `**${team.name}** est inscrite à **${t.name}**.` : `**${team.name}** est inscrite à **${t.name}** — en attente de validation par un organisateur.`)] });
       return;
@@ -263,7 +309,7 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       const t = await tournament();
       const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
       await withdrawTeam(ctx.db, actor, t.id, team.id);
-      await refreshTournamentInfo(ctx, t.id);
+      await tournamentChanged(ctx, actor.guildId, t.id);
       await reply(i, { embeds: [successEmbed('Inscription retirée', `**${team.name}** ne participe plus à **${t.name}**.`)] });
       return;
     }
@@ -283,16 +329,59 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
         embeds: [
           warningEmbed(
             `Lancer ${t.name} ?`,
-            `**${approved.length}** équipe(s) validée(s) · format ${FORMAT_LABELS[t.format]} · têtes de série : ${seeding === 'random' ? 'tirage au sort' : 'ordre d’inscription'}.${pending.length ? `\n⚠️ ${pending.length} inscription(s) en attente seront refusées.` : ''}\n\nLe bracket sera généré et les inscriptions fermées. Cette action est **irréversible**.`,
+            `**${approved.length}** équipe(s) validée(s) · format ${FORMAT_LABELS[t.format]} · têtes de série : ${SEEDING_LABELS[seeding as Seeding] ?? 'ordre d’inscription'}.${pending.length ? `\n⚠️ ${pending.length} inscription(s) en attente seront refusées.` : ''}\n\nLe bracket sera généré et les inscriptions fermées. Cette action est **irréversible**.`,
           ),
         ],
         components: [
           new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId(cid('tn', 'start', t.id, seeding === 'random' ? 'r' : 's')).setLabel('Lancer le tournoi').setEmoji('🚀').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId(cid('tn', 'start', t.id, seeding === 'random' ? 'r' : seeding === 'stats' ? 'x' : 's')).setLabel('Lancer le tournoi').setEmoji('🚀').setStyle(ButtonStyle.Success),
             new ButtonBuilder().setCustomId(cid('tn', 'abort')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
           ),
         ],
       });
+      return;
+    }
+    case 'display': {
+      const t = await tournament();
+      await reply(i, await buildTournamentDisplay(ctx, t));
+      return;
+    }
+    case 'export': {
+      const t = await tournament();
+      const format = (i.options.getString('format') ?? 'both') as 'csv' | 'json' | 'both';
+      await reply(i, {
+        embeds: [infoEmbed(`📥 Export — ${t.name}`, 'Le CSV s’ouvre dans Excel (une ligne par match). Le JSON contient tout le tournoi et peut être réimporté avec `/tournament import`.')],
+        files: await tournamentAttachments(ctx, actor.guildId, t.id, format),
+      });
+      return;
+    }
+    case 'import': {
+      if (!isOrganizer(actor)) throw new UserError('Réservé aux organisateurs.');
+      const att = i.options.getAttachment('file', true);
+      const snap = parseTournamentFile(await readAttachmentText(att), att.name);
+      const res = await importTournament(ctx.db, actor, snap);
+      await writeTournamentFiles(ctx, actor.guildId, res.tournament.id).catch(() => null);
+      const info = await buildTournamentInfo(ctx, res.tournament);
+      await reply(i, {
+        content: `📂 Tournoi **${res.tournament.name}** importé : ${res.matches} match(s)${res.createdTeams.length ? `, équipe(s) créée(s) : ${res.createdTeams.join(', ')}` : ''}. ${res.tournament.status === 'ongoing' ? 'Il reprend là où il s’était arrêté : continue avec `/tournament live`.' : ''}`,
+        ...info,
+        components: [tournamentButtons(res.tournament)],
+      });
+      await trackInfoMessage(ctx, res.tournament, await i.fetchReply());
+      return;
+    }
+    case 'mvp-vote': {
+      if (!isOrganizer(actor)) throw new UserError('Réservé aux organisateurs.');
+      const t = await tournament();
+      const matchId = i.options.getString('match');
+      if (matchId) {
+        const m = await getMatch(ctx.db, actor.guildId, matchId);
+        if (m.tournamentId !== t.id) throw new UserError('Ce match n’appartient pas à ce tournoi.');
+      }
+      const poll = await openMvpPoll(ctx.db, actor, { tournamentId: t.id, matchId, hours: i.options.getInteger('hours') ?? 24 });
+      await reply(i, await buildPollMessage(ctx, poll));
+      const msg = await i.fetchReply();
+      await setPollMessage(ctx.db, poll.id, msg.channelId, msg.id);
       return;
     }
     case 'style': {
@@ -319,7 +408,7 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       if (preview) embed.setImage('attachment://bracket.png');
       else embed.setFooter({ text: 'Ce format se joue en classement : le style s’applique aux playoffs éventuels.' });
       await reply(i, { embeds: [embed], files: preview ? [preview] : [] });
-      await refreshTournamentInfo(ctx, t.id);
+      await tournamentChanged(ctx, actor.guildId, t.id);
       return;
     }
     case 'live': {
@@ -400,8 +489,8 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
 
 export const tournamentCommand: SlashCommand = {
   data,
-  defer: (i) => (['info', 'list', 'live', 'style', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
-  heavy: (i) => ['bracket', 'standings', 'live', 'style'].includes(i.options.getSubcommand()),
+  defer: (i) => (['info', 'list', 'live', 'style', 'display', 'mvp-vote', 'import', 'bracket', 'standings', 'matches', 'create', 'result', 'forfeit'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
+  heavy: (i) => ['bracket', 'standings', 'live', 'style', 'display', 'export', 'import'].includes(i.options.getSubcommand()),
   execute,
 };
 
@@ -417,6 +506,10 @@ export const tournamentComponents: ComponentHandler = {
         await reply(i, { ephemeral: true, embeds: [infoEmbed(`🛡️ Équipes — ${t.name}`, entries.length ? entries.map((e) => `${icon[e.status] ?? ''} **${e.team.name}**${e.seed ? ` (tête de série ${e.seed})` : ''}`).join('\n') : '_Aucune équipe inscrite._')] });
         return;
       }
+      case 'export': {
+        await reply(i, { ephemeral: true, content: '📥 Fichiers du tournoi :', files: await tournamentAttachments(ctx, actor.guildId, args[0]!) });
+        return;
+      }
       case 'bracket': {
         if (!i.isButton()) return;
         await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -429,7 +522,7 @@ export const tournamentComponents: ComponentHandler = {
         if (teams.length === 0) throw new UserError(`Tu ne gères aucune équipe ${t.game} (capitaine ou manager requis).`);
         if (teams.length === 1) {
           const entry = await registerTeam(ctx.db, actor, t.id, teams[0]!.id);
-          await refreshTournamentInfo(ctx, t.id);
+          await tournamentChanged(ctx, actor.guildId, t.id);
           if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
           await reply(i, { ephemeral: true, embeds: [successEmbed('Inscription enregistrée', `**${teams[0]!.name}** → **${t.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)] });
           return;
@@ -453,7 +546,7 @@ export const tournamentComponents: ComponentHandler = {
         const t = await requireTournament(ctx.db, actor.guildId, args[0]!);
         const team = await requireTeam(ctx.db, actor.guildId, i.values[0]!);
         const entry = await registerTeam(ctx.db, actor, t.id, team.id);
-        await refreshTournamentInfo(ctx, t.id);
+        await tournamentChanged(ctx, actor.guildId, t.id);
         if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
         await i.update({ content: '', embeds: [successEmbed('Inscription enregistrée', `**${team.name}** → **${t.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)], components: [] });
         return;
@@ -462,7 +555,7 @@ export const tournamentComponents: ComponentHandler = {
       case 'eno': {
         if (!i.isButton()) return;
         const entry = await reviewEntry(ctx.db, actor, Number(args[0]), action === 'eok');
-        await refreshTournamentInfo(ctx, entry.tournamentId);
+        await tournamentChanged(ctx, actor.guildId, entry.tournamentId);
         await i.update({
           embeds: [action === 'eok' ? successEmbed('Inscription validée', `**${entry.team.name}** participe au tournoi (validée par <@${i.user.id}>).`) : infoEmbed('Inscription refusée', `**${entry.team.name}** a été refusée par <@${i.user.id}>.`)],
           components: [],
@@ -472,8 +565,8 @@ export const tournamentComponents: ComponentHandler = {
       case 'start': {
         if (!i.isButton()) return;
         await i.deferUpdate();
-        const res = await startTournament(ctx.db, actor, args[0]!, args[1] === 'r' ? 'random' : 'registration');
-        await refreshTournamentInfo(ctx, res.tournament.id);
+        const res = await startTournament(ctx.db, actor, args[0]!, seedingFromCode(args[1]));
+        await tournamentChanged(ctx, actor.guildId, res.tournament.id);
         await i.editReply({ embeds: [successEmbed('Tournoi lancé !', `${res.matches.length} match(s) généré(s).`)], components: [] });
         const view = await buildBracketView(ctx, res.tournament);
         const ready = res.matches.filter((m) => m.status === 'ready');
@@ -499,7 +592,7 @@ export const tournamentComponents: ComponentHandler = {
       case 'cancel': {
         if (!i.isButton()) return;
         const t = await cancelTournament(ctx.db, actor, args[0]!);
-        await refreshTournamentInfo(ctx, t.id);
+        await tournamentChanged(ctx, actor.guildId, t.id);
         await i.update({ embeds: [successEmbed('Tournoi annulé', `**${t.name}** a été annulé.`)], components: [] });
         return;
       }
@@ -565,15 +658,15 @@ export const liveComponents: ComponentHandler = {
           }
         }
         await refresh(args[0]!);
-        await refreshTournamentInfo(ctx, args[0]!);
+        await tournamentChanged(ctx, actor.guildId, args[0]!);
         if (errors.length) await i.followUp({ flags: MessageFlags.Ephemeral, embeds: [warningEmbed(action === 'add' ? 'Équipe(s) non ajoutée(s)' : 'Équipe(s) non retirée(s)', errors.join('\n').slice(0, 4000))] });
         return;
       }
       case 'go': {
         if (!i.isButton()) return;
         await i.deferUpdate();
-        const res = await startTournament(ctx.db, actor, args[0]!, args[1] === 'r' ? 'random' : 'registration');
-        await refreshTournamentInfo(ctx, res.tournament.id);
+        const res = await startTournament(ctx.db, actor, args[0]!, seedingFromCode(args[1]));
+        await tournamentChanged(ctx, actor.guildId, res.tournament.id);
         await i.editReply({ ...(await buildLivePanel(ctx, res.tournament)), attachments: [] });
         return;
       }
@@ -595,10 +688,9 @@ export const liveComponents: ComponentHandler = {
         } else {
           await i.editReply({ ...panel, attachments: [] });
         }
-        if (progress.completed) {
-          await announceProgress(ctx, guild, t, progress);
-          await refreshTournamentInfo(ctx, t.id);
-        }
+        // announceProgress also refreshes the card and files; otherwise do it directly.
+        if (progress.completed) await announceProgress(ctx, guild, t, progress);
+        else await tournamentChanged(ctx, actor.guildId, t.id);
         return;
       }
       case 'fix': {
@@ -612,6 +704,30 @@ export const liveComponents: ComponentHandler = {
         });
         return;
       }
+    }
+  },
+};
+
+/** MVP vote: members pick a nominee; organizers can close early (otherwise the scheduler closes on time). */
+export const mvpComponents: ComponentHandler = {
+  prefix: 'mv',
+  async handle(ctx, i, action, args) {
+    if (!i.guildId) return;
+    if (action === 'v') {
+      if (!i.isStringSelectMenu()) return;
+      const player = await castVote(ctx.db, i.guildId, args[0]!, i.user.id, i.values[0]!);
+      await i.reply({ flags: MessageFlags.Ephemeral, content: `✅ Ton vote pour **${player.competitiveName}** est enregistré. Tu peux le changer jusqu’à la fin du vote.` });
+      // Refresh the vote count on the public message.
+      await i.message.edit(await buildPollMessage(ctx, await getPoll(ctx.db, i.guildId, args[0]!))).catch(() => null);
+      return;
+    }
+    if (action === 'close') {
+      if (!i.isButton()) return;
+      const { actor, guild } = await actorFrom(ctx, i);
+      await i.deferUpdate();
+      const res = await closeMvpPoll(ctx.db, actor, actor.guildId, args[0]!);
+      await i.editReply(await buildPollMessage(ctx, res.poll));
+      await announceMvp(ctx, guild, res);
     }
   },
 };

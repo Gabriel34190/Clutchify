@@ -91,12 +91,13 @@ export async function markGuildLeft(db: DbOrTx, guildId: string): Promise<void> 
 }
 
 /** Deletes every row of guilds the bot left before `cutoff` (cascades to all guild data). */
-export async function purgeLeftGuilds(db: DbOrTx, cutoff: Date): Promise<number> {
+/** Returns the ids of the purged guilds (their files on disk are removed by the caller). */
+export async function purgeLeftGuilds(db: DbOrTx, cutoff: Date): Promise<string[]> {
   const res = await db
     .delete(guilds)
     .where(and(isNotNull(guilds.leftAt), lt(guilds.leftAt, cutoff)))
     .returning({ id: guilds.id });
-  return res.length;
+  return res.map((r) => r.id);
 }
 
 /** Immediately and irreversibly deletes all data of a guild (admin request). */

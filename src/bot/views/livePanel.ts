@@ -61,7 +61,7 @@ async function registrationPanel(ctx: AppContext, t: Tournament): Promise<LivePa
         approved.length ? approved.map((x, i) => `\`${String(i + 1).padStart(2)}\` ${x.team.name}`).join('\n') : '_Ajoute les équipes avec le menu ci-dessous._',
         pending ? `\n⏳ ${pending} inscription(s) en attente : valide-les avec \`/tournament entries\`, sinon elles seront refusées au lancement.` : '',
         '',
-        '**Lancer** : « ordre d’ajout » fait de la 1ʳᵉ équipe ajoutée la tête de série n°1 ; « tirage au sort » mélange tout.',
+        '**Lancer** : « ordre d’ajout » fait de la 1ʳᵉ équipe ajoutée la tête de série n°1 ; « tirage au sort » mélange tout ; « selon les stats » classe les équipes par leurs résultats (têtes de série séparées, poules équilibrées).',
       ].join('\n'),
     );
 
@@ -92,6 +92,7 @@ async function registrationPanel(ctx: AppContext, t: Tournament): Promise<LivePa
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       new ButtonBuilder().setCustomId(cid('lv', 'go', t.id, 's')).setLabel('Lancer (ordre d’ajout)').setEmoji('🚀').setStyle(ButtonStyle.Success).setDisabled(approved.length < 2),
       new ButtonBuilder().setCustomId(cid('lv', 'go', t.id, 'r')).setLabel('Lancer (tirage au sort)').setEmoji('🎲').setStyle(ButtonStyle.Success).setDisabled(approved.length < 2),
+      new ButtonBuilder().setCustomId(cid('lv', 'go', t.id, 'x')).setLabel('Lancer (selon les stats)').setEmoji('📊').setStyle(ButtonStyle.Success).setDisabled(approved.length < 2),
       new ButtonBuilder().setCustomId(cid('lv', 'ref', t.id)).setLabel('Actualiser').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
     ),
   );

@@ -82,6 +82,7 @@ export async function buildTournamentInfo(ctx: AppContext, t: Tournament): Promi
       field('Matchs', `Bo${t.bestOf}${t.finalBestOf ? ` · finale Bo${t.finalBestOf}` : ''}`),
       field('Équipes', `${approved.length}/${t.maxTeams}${entries.length > approved.length ? ` (+${entries.length - approved.length} en attente)` : ''}`),
       field('Début', t.startsAt ? `${discordTime(t.startsAt, 'F')} (${discordTime(t.startsAt, 'R')})` : 'À annoncer'),
+      field('ID', `\`${t.id.slice(0, 8)}\``),
     );
   if (t.requirements || t.minRosterSize > 1) {
     e.addFields(field('Conditions', [t.minRosterSize > 1 ? `Effectif minimum : ${t.minRosterSize} joueurs` : '', t.requirements ?? ''].filter(Boolean).join('\n'), false));
@@ -183,7 +184,8 @@ export async function announceProgress(ctx: AppContext, g: Guild, t: Tournament 
       }
     }
     await announce(ctx, g, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, allowedMentions: { users: mentions } });
-    if (report.completed && t) await refreshTournamentInfo(ctx, t.id);
+    // Every validated result: refresh the public card and the tournament's CSV/JSON files.
+    if (t) await (await import('../tournamentSync.js')).tournamentChanged(ctx, g.id, t.id);
   } catch (e) {
     ctx.logger.warn({ err: e }, 'progress announcement failed');
   }

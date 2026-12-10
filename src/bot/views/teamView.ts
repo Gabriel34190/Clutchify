@@ -15,11 +15,16 @@ import type { AppContext } from '../context.js';
 import { cid } from '../types.js';
 import { brandEmbed, field, matchLine, pngAttachment, truncate, winRate } from '../ui/embeds.js';
 
+/** Players are shown by their Discord mention only. */
+export function playerLabel(p: { userId: string }): string {
+  return `<@${p.userId}>`;
+}
+
 export function rosterText(roster: RosterEntry[]): string {
   if (roster.length === 0) return '_Aucun membre_';
   const icon: Record<string, string> = { captain: '👑', player: '🎮', substitute: '🔁', coach: '🧠', manager: '💼', staff: '🛠️' };
   return roster
-    .map((r) => `${icon[r.role]} **${r.player.competitiveName}** <@${r.player.userId}> · ${ROLE_LABELS[r.role]}${r.player.position ? ` · ${r.player.position}` : ''}`)
+    .map((r) => `${icon[r.role]} ${playerLabel(r.player)} · ${ROLE_LABELS[r.role]}${r.player.position ? ` · ${r.player.position}` : ''}`)
     .join('\n');
 }
 
@@ -62,7 +67,7 @@ export async function buildTeamProfile(ctx: AppContext, team: Team): Promise<{ e
     .setDescription(truncate(team.description ?? '_Pas de description._', 600))
     .addFields(
       field('🎮 Jeu', team.game),
-      field('👑 Capitaine', captain ? `${captain.player.competitiveName} (<@${captain.player.userId}>)` : '—'),
+      field('👑 Capitaine', captain ? playerLabel(captain.player) : '—'),
       field('📅 Création', discordTime(team.createdAt, 'D')),
       field('📊 Bilan', `${stats.wins}V – ${stats.losses}D (${stats.played} matchs)`),
       field('🎯 Win rate', winRate(stats.winRate)),

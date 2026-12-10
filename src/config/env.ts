@@ -44,6 +44,8 @@ const schema = z.object({
   API_HOST: z.string().default('0.0.0.0'),
   API_TOKEN: z.string().default(''),
   DEFAULT_TIMEZONE: z.string().default('Europe/Paris'),
+  /** Folder where each tournament's CSV + JSON files are kept up to date (empty = disabled). */
+  TOURNAMENT_FILES_DIR: z.string().default('./data/tournaments'),
   TERMS_URL: optionalUrl,
   PRIVACY_URL: optionalUrl,
   SUPPORT_URL: optionalUrl,

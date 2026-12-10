@@ -17,6 +17,7 @@ import { deleteGuildData, updateGuildSettings, type GuildSettingsPatch } from '.
 import { assertLevel, Level } from '../../services/permissions.js';
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
+import { deleteTournamentFiles } from '../tournamentSync.js';
 import { reply } from '../respond.js';
 import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, field, infoEmbed, successEmbed, warningEmbed } from '../ui/embeds.js';
@@ -153,6 +154,7 @@ export const configComponents: ComponentHandler = {
       await reply(i, { ephemeral: true, content: '✅ Jeux mis à jour.', embeds: [configEmbed(updated)] });
     } else if (action === 'reset' && i.isButton()) {
       await deleteGuildData(ctx.db, actor);
+      await deleteTournamentFiles(ctx, actor.guildId);
       ctx.logger.warn({ guild: actor.guildId, by: actor.userId }, 'guild data reset');
       await i.update({ embeds: [successEmbed('Données supprimées', 'Toutes les données Clutchify de ce serveur ont été effacées. Relance `/setup` pour repartir de zéro.')], components: [] });
     } else if (action === 'abort' && i.isButton()) {
