@@ -20,7 +20,7 @@
 
 ## Démarrage rapide (développement, sans PostgreSQL)
 
-Prérequis : **Node.js 20.12+**.
+Prérequis : **Node.js 26 (LTS)**.
 
 ```bash
 npm install
