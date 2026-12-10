@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Clutchify</title>
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d8b4fe"/>
+      <stop offset="0.5" stop-color="#b84dff"/>
+      <stop offset="1" stop-color="#4c1d95"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)">
+    <polyline points="356,103.7 256,46 74.1,151 74.1,361 256,466 437.9,361 437.9,245.5"
+      fill="none" stroke="url(#ring)" stroke-width="66" stroke-linejoin="miter"/>
+    <polygon points="286.7,97.3 179.2,276.5 250.9,276.5 220.2,414.7 337.9,230.4 266.2,230.4" fill="#ffffff"/>
+  </g>
+</svg>

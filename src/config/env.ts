@@ -1,0 +1,74 @@
+import { existsSync } from 'node:fs';
+import { z } from 'zod';
+
+/**
+ * Centralised configuration. Every environment variable is read and validated here,
+ * nowhere else. Secrets never appear in code: they come from the environment or `.env`.
+ */
+if (existsSync('.env') && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile('.env');
+}
+
+const csv = z
+  .string()
+  .default('')
+  .transform((v) =>
+    v
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
+const bool = z
+  .string()
+  .default('false')
+  .transform((v) => ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()));
+
+const optionalUrl = z
+  .string()
+  .default('')
+  .transform((v) => (v.trim() === '' ? undefined : v.trim()))
+  .pipe(z.url().optional());
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  DISCORD_TOKEN: z.string().default(''),
+  DISCORD_CLIENT_ID: z.string().default(''),
+  DISCORD_DEV_GUILD_ID: z.string().default(''),
+  BOT_OWNER_IDS: csv,
+  DATABASE_URL: z.string().min(1).default('pglite:./data/pglite'),
+  DATABASE_SSL: bool,
+  API_ENABLED: bool,
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  API_HOST: z.string().default('0.0.0.0'),
+  API_TOKEN: z.string().default(''),
+  DEFAULT_TIMEZONE: z.string().default('Europe/Paris'),
+  TERMS_URL: optionalUrl,
+  PRIVACY_URL: optionalUrl,
+  SUPPORT_URL: optionalUrl,
+});
+
+export type AppConfig = z.infer<typeof schema>;
+
+function load(): AppConfig {
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Configuration invalide :\n${issues}`);
+  }
+  return parsed.data;
+}
+
+export const config: AppConfig = load();
+
+/** Throws a clear error if a variable needed by the current process is missing. */
+export function requireConfig<K extends keyof AppConfig>(...keys: K[]): void {
+  const missing = keys.filter((k) => {
+    const v = config[k];
+    return v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+  });
+  if (missing.length > 0) {
+    throw new Error(`Variables d'environnement manquantes : ${missing.join(', ')} (voir .env.example)`);
+  }
+}
