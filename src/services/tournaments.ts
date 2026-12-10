@@ -273,6 +273,24 @@ export async function reviewEntry(db: DbOrTx, actor: Actor, entryId: number, app
   });
 }
 
+export interface InfoMessageRef {
+  channelId: string;
+  messageId: string;
+}
+
+/** Remembers the public info message of a tournament so the bot can keep it up to date. */
+export async function setInfoMessage(db: DbOrTx, tournamentId: string, ref: InfoMessageRef): Promise<void> {
+  await db
+    .update(tournaments)
+    .set({ state: sql`${tournaments.state} || ${JSON.stringify({ infoMessage: ref })}::jsonb` })
+    .where(eq(tournaments.id, tournamentId));
+}
+
+export function infoMessageOf(t: Tournament): InfoMessageRef | null {
+  const ref = t.state.infoMessage as Partial<InfoMessageRef> | undefined;
+  return ref && typeof ref.channelId === 'string' && typeof ref.messageId === 'string' ? { channelId: ref.channelId, messageId: ref.messageId } : null;
+}
+
 export async function requireTournament(db: DbOrTx, guildId: string, id: string): Promise<Tournament> {
   const t = await getTournament(db, guildId, id);
   if (!t) throw new NotFoundError('Tournoi introuvable.');

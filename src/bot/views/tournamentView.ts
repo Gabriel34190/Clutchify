@@ -1,12 +1,15 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type AttachmentBuilder, type EmbedBuilder } from 'discord.js';
 import { renderBracketImage } from '../../cards/bracketImage.js';
 import { EMBED_COLORS } from '../../cards/theme.js';
-import type { Guild, Match, Team, Tournament } from '../../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { tournaments, type Guild, type Match, type Team, type Tournament } from '../../db/schema.js';
 import { discordTime } from '../../lib/time.js';
 import { getMedia } from '../../services/media.js';
 import { getRoster } from '../../services/teams.js';
 import {
   computeTournamentStandings,
+  infoMessageOf,
+  setInfoMessage,
   FORMAT_LABELS,
   listEntries,
   listMatches,
@@ -141,7 +144,31 @@ export async function announceProgress(ctx: AppContext, g: Guild, t: Tournament 
       );
     }
     await announce(ctx, g, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, allowedMentions: { users: mentions } });
+    if (report.completed && t) await refreshTournamentInfo(ctx, t.id);
   } catch (e) {
     ctx.logger.warn({ err: e }, 'progress announcement failed');
+  }
+}
+
+/** Remembers `message` as the tournament's public card (the one kept up to date). */
+export async function trackInfoMessage(ctx: AppContext, t: Tournament, message: { channelId: string; id: string }): Promise<void> {
+  await setInfoMessage(ctx.db, t.id, { channelId: message.channelId, messageId: message.id }).catch((e: unknown) => ctx.logger.warn({ err: e }, 'could not track info message'));
+}
+
+/**
+ * Re-renders the tournament's public card (team count, status, buttons) after a change.
+ * Best effort: a deleted message or a missing permission is ignored.
+ */
+export async function refreshTournamentInfo(ctx: AppContext, tournamentId: string): Promise<void> {
+  try {
+    const [t] = await ctx.db.select().from(tournaments).where(eq(tournaments.id, tournamentId));
+    const ref = t ? infoMessageOf(t) : null;
+    if (!t || !ref) return;
+    const channel = await ctx.client.channels.fetch(ref.channelId).catch(() => null);
+    if (!channel || !channel.isTextBased()) return;
+    const info = await buildTournamentInfo(ctx, t);
+    await channel.messages.edit(ref.messageId, { ...info, components: [tournamentButtons(t)], attachments: [] });
+  } catch (e) {
+    ctx.logger.debug({ err: e, tournamentId }, 'tournament card refresh skipped');
   }
 }

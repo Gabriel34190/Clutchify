@@ -4,7 +4,8 @@ import { awards, guilds } from '../db/schema.js';
 import { achievement } from '../services/achievementCatalog.js';
 import { searchEvents } from '../services/events.js';
 import { getPlayerByUser } from '../services/players.js';
-import { searchTeams } from '../services/teams.js';
+import { listTeams, searchTeams } from '../services/teams.js';
+import { POPULAR_GAMES } from './commands/setup.js';
 import { listMatches, openMatchesFor, searchTournaments, teamNames } from '../services/tournaments.js';
 import { actorFrom } from './actor.js';
 import type { AppContext } from './context.js';
@@ -13,11 +14,17 @@ import { FORMAT_LABELS } from '../services/tournaments.js';
 
 type Choice = { name: string; value: string };
 
+let log: AppContext['logger'] | undefined;
+
 const respond = (i: AutocompleteInteraction, choices: Choice[]) =>
-  i.respond(choices.slice(0, 25).map((c) => ({ name: truncate(c.name, 100), value: c.value.slice(0, 100) }))).catch(() => undefined);
+  i
+    .respond(choices.slice(0, 25).map((c) => ({ name: truncate(c.name, 100), value: c.value.slice(0, 100) })))
+    .catch((err: unknown) => log?.warn({ err, option: i.options.getFocused(true).name, ageMs: Date.now() - i.createdTimestamp }, 'autocomplete response failed'));
 
 /** Shared autocomplete for options named team / tournament / match / event / game / award. */
 export async function handleAutocomplete(ctx: AppContext, i: AutocompleteInteraction): Promise<void> {
+  log = ctx.logger;
+  ctx.logger.debug({ cmd: i.commandName, option: i.options.getFocused(true).name, ageMs: Date.now() - i.createdTimestamp }, 'autocomplete');
   if (!i.guildId) return respond(i, []);
   const focused = i.options.getFocused(true);
   const q = String(focused.value ?? '');
@@ -60,9 +67,21 @@ export async function handleAutocomplete(ctx: AppContext, i: AutocompleteInterac
     }
     case 'game': {
       const [g] = await ctx.db.select({ games: guilds.games }).from(guilds).where(eq(guilds.id, i.guildId));
-      const games = g?.games ?? [];
-      const list = games.filter((x) => x.toLowerCase().includes(q.toLowerCase()));
-      if (games.length === 0 && q) list.push(q);
+      const configured = g?.games ?? [];
+      const matches = (xs: string[]) => xs.filter((x) => x.toLowerCase().includes(q.trim().toLowerCase()));
+      let list: string[];
+      if (configured.length) {
+        // Only configured games are accepted: never return an empty list (Discord shows "Loading options failed").
+        list = matches(configured);
+        if (list.length === 0) list = configured;
+      } else {
+        // No game list configured: any name is accepted. Suggest the server's team games, then popular ones.
+        const teamGames = (await listTeams(ctx.db, i.guildId)).map((t) => t.game);
+        list = matches([...new Set([...teamGames, ...POPULAR_GAMES])]);
+        const typed = q.trim().slice(0, 40);
+        if (typed && !list.some((x) => x.toLowerCase() === typed.toLowerCase())) list.unshift(typed);
+        if (list.length === 0) list = POPULAR_GAMES;
+      }
       return respond(i, list.map((x) => ({ name: x, value: x })));
     }
     case 'award': {

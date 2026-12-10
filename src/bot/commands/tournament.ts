@@ -43,7 +43,7 @@ import { reply } from '../respond.js';
 import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
-import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons } from '../views/tournamentView.js';
+import { announceProgress, buildBracketView, buildTournamentInfo, refreshTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((f) => ({ name: FORMAT_LABELS[f], value: f }));
 const bestOf = [1, 3, 5, 7].map((n) => ({ name: `Bo${n}`, value: n }));
@@ -206,6 +206,7 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       });
       const info = await buildTournamentInfo(ctx, t);
       await reply(i, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Lance-le avec \`/tournament start\` quand les équipes sont validées.`, ...info, components: [tournamentButtons(t)] });
+      await trackInfoMessage(ctx, t, await i.fetchReply());
       return;
     }
     case 'list': {
@@ -217,12 +218,14 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
     case 'info': {
       const t = await tournament();
       await reply(i, { ...(await buildTournamentInfo(ctx, t)), components: [tournamentButtons(t)] });
+      await trackInfoMessage(ctx, t, await i.fetchReply());
       return;
     }
     case 'register': {
       const t = await tournament();
       const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
       const entry = await registerTeam(ctx.db, actor, t.id, team.id);
+      await refreshTournamentInfo(ctx, t.id);
       if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
       await reply(i, { embeds: [successEmbed('Inscription enregistrée', entry.status === 'approved' ? `**${team.name}** est inscrite à **${t.name}**.` : `**${team.name}** est inscrite à **${t.name}** — en attente de validation par un organisateur.`)] });
       return;
@@ -231,6 +234,7 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       const t = await tournament();
       const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
       await withdrawTeam(ctx.db, actor, t.id, team.id);
+      await refreshTournamentInfo(ctx, t.id);
       await reply(i, { embeds: [successEmbed('Inscription retirée', `**${team.name}** ne participe plus à **${t.name}**.`)] });
       return;
     }
@@ -369,6 +373,7 @@ export const tournamentComponents: ComponentHandler = {
         if (teams.length === 0) throw new UserError(`Tu ne gères aucune équipe ${t.game} (capitaine ou manager requis).`);
         if (teams.length === 1) {
           const entry = await registerTeam(ctx.db, actor, t.id, teams[0]!.id);
+          await refreshTournamentInfo(ctx, t.id);
           if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
           await reply(i, { ephemeral: true, embeds: [successEmbed('Inscription enregistrée', `**${teams[0]!.name}** → **${t.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)] });
           return;
@@ -392,6 +397,7 @@ export const tournamentComponents: ComponentHandler = {
         const t = await requireTournament(ctx.db, actor.guildId, args[0]!);
         const team = await requireTeam(ctx.db, actor.guildId, i.values[0]!);
         const entry = await registerTeam(ctx.db, actor, t.id, team.id);
+        await refreshTournamentInfo(ctx, t.id);
         if (entry.status === 'pending') await notifyPendingEntry(ctx, guild, t, entry);
         await i.update({ content: '', embeds: [successEmbed('Inscription enregistrée', `**${team.name}** → **${t.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)], components: [] });
         return;
@@ -400,6 +406,7 @@ export const tournamentComponents: ComponentHandler = {
       case 'eno': {
         if (!i.isButton()) return;
         const entry = await reviewEntry(ctx.db, actor, Number(args[0]), action === 'eok');
+        await refreshTournamentInfo(ctx, entry.tournamentId);
         await i.update({
           embeds: [action === 'eok' ? successEmbed('Inscription validée', `**${entry.team.name}** participe au tournoi (validée par <@${i.user.id}>).`) : infoEmbed('Inscription refusée', `**${entry.team.name}** a été refusée par <@${i.user.id}>.`)],
           components: [],
@@ -410,6 +417,7 @@ export const tournamentComponents: ComponentHandler = {
         if (!i.isButton()) return;
         await i.deferUpdate();
         const res = await startTournament(ctx.db, actor, args[0]!, args[1] === 'r' ? 'random' : 'registration');
+        await refreshTournamentInfo(ctx, res.tournament.id);
         await i.editReply({ embeds: [successEmbed('Tournoi lancé !', `${res.matches.length} match(s) généré(s).`)], components: [] });
         const view = await buildBracketView(ctx, res.tournament);
         const ready = res.matches.filter((m) => m.status === 'ready');
@@ -435,6 +443,7 @@ export const tournamentComponents: ComponentHandler = {
       case 'cancel': {
         if (!i.isButton()) return;
         const t = await cancelTournament(ctx.db, actor, args[0]!);
+        await refreshTournamentInfo(ctx, t.id);
         await i.update({ embeds: [successEmbed('Tournoi annulé', `**${t.name}** a été annulé.`)], components: [] });
         return;
       }
@@ -500,6 +509,7 @@ export const liveComponents: ComponentHandler = {
           }
         }
         await refresh(args[0]!);
+        await refreshTournamentInfo(ctx, args[0]!);
         if (errors.length) await i.followUp({ flags: MessageFlags.Ephemeral, embeds: [warningEmbed(action === 'add' ? 'Équipe(s) non ajoutée(s)' : 'Équipe(s) non retirée(s)', errors.join('\n').slice(0, 4000))] });
         return;
       }
@@ -507,6 +517,7 @@ export const liveComponents: ComponentHandler = {
         if (!i.isButton()) return;
         await i.deferUpdate();
         const res = await startTournament(ctx.db, actor, args[0]!, args[1] === 'r' ? 'random' : 'registration');
+        await refreshTournamentInfo(ctx, res.tournament.id);
         await i.editReply({ ...(await buildLivePanel(ctx, res.tournament)), attachments: [] });
         return;
       }
@@ -528,7 +539,10 @@ export const liveComponents: ComponentHandler = {
         } else {
           await i.editReply({ ...panel, attachments: [] });
         }
-        if (progress.completed) await announceProgress(ctx, guild, t, progress);
+        if (progress.completed) {
+          await announceProgress(ctx, guild, t, progress);
+          await refreshTournamentInfo(ctx, t.id);
+        }
         return;
       }
       case 'fix': {

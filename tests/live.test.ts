@@ -83,3 +83,20 @@ describe('JSON export', () => {
     expect(JSON.stringify(parsed.media)).not.toContain('"data"');
   });
 });
+
+describe('tournament card tracking', () => {
+  it('stores the card reference without clobbering the bracket state', async () => {
+    const { infoMessageOf, setInfoMessage } = await import('../src/services/tournaments.js');
+    const t = await createTournament(h.db, organizer, { name: 'Card Cup', game: 'Valorant', format: 'swiss', maxTeams: 4 });
+    for (let k = 0; k < 4; k++) await registerTeam(h.db, organizer, t.id, (await makeTeam(h.db, `Card-${k}`, 1)).team.id);
+    await setInfoMessage(h.db, t.id, { channelId: '1', messageId: '2' });
+    await startTournament(h.db, organizer, t.id);
+    const after = await getTournament(h.db, GUILD, t.id);
+    expect(infoMessageOf(after!)).toEqual({ channelId: '1', messageId: '2' });
+    expect(after!.state.currentRound).toBe(1);
+    await setInfoMessage(h.db, t.id, { channelId: '3', messageId: '4' });
+    const again = await getTournament(h.db, GUILD, t.id);
+    expect(infoMessageOf(again!)).toEqual({ channelId: '3', messageId: '4' });
+    expect(again!.state.currentRound).toBe(1);
+  });
+});
