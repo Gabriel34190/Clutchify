@@ -14,13 +14,13 @@ export interface FaceitClientOptions {
 export class FaceitClient {
   private readonly http: HttpClient;
 
-  constructor(opts: FaceitClientOptions) {
+  constructor(options: FaceitClientOptions) {
     this.http = new HttpClient({
       provider: 'faceit',
       baseUrl: 'https://open.faceit.com/data/v4',
-      headers: { Authorization: `Bearer ${opts.apiKey}` },
-      limiter: new ProviderRateLimiter(opts.rateLimits),
-      fetchImpl: opts.fetchImpl,
+      headers: { Authorization: `Bearer ${options.apiKey}` },
+      limiter: new ProviderRateLimiter(options.rateLimits),
+      fetchImpl: options.fetchImpl,
     });
   }
 

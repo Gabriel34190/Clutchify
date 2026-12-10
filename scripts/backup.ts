@@ -17,19 +17,19 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 
 function rotate(prefix: string): void {
   const files = readdirSync(outDir)
-    .filter((f) => f.startsWith(prefix))
-    .map((f) => ({ f, t: statSync(path.join(outDir, f)).mtimeMs }))
-    .sort((a, b) => b.t - a.t);
-  for (const { f } of files.slice(KEEP)) rmSync(path.join(outDir, f), { recursive: true, force: true });
+    .filter((fileName) => fileName.startsWith(prefix))
+    .map((fileName) => ({ fileName, modifiedAt: statSync(path.join(outDir, fileName)).mtimeMs }))
+    .sort((first, second) => second.modifiedAt - first.modifiedAt);
+  for (const { fileName } of files.slice(KEEP)) rmSync(path.join(outDir, fileName), { recursive: true, force: true });
 }
 
 if (config.DATABASE_URL.startsWith('pglite:')) {
-  const src = config.DATABASE_URL.slice('pglite:'.length);
-  if (src === 'memory') throw new Error('Base en mémoire : rien à sauvegarder.');
-  const dest = path.join(outDir, `clutchify-pglite-${stamp}`);
-  cpSync(src, dest, { recursive: true });
+  const sourceDirectory = config.DATABASE_URL.slice('pglite:'.length);
+  if (sourceDirectory === 'memory') throw new Error('Base en mémoire : rien à sauvegarder.');
+  const destination = path.join(outDir, `clutchify-pglite-${stamp}`);
+  cpSync(sourceDirectory, destination, { recursive: true });
   rotate('clutchify-pglite-');
-  console.log(`Sauvegarde PGlite : ${dest}`);
+  console.log(`Sauvegarde PGlite : ${destination}`);
 } else {
   const url = new URL(config.DATABASE_URL);
   const file = path.join(outDir, `clutchify-${stamp}.dump`);
@@ -43,9 +43,9 @@ if (config.DATABASE_URL.startsWith('pglite:')) {
     ...(config.DATABASE_SSL ? { PGSSLMODE: 'require' } : {}),
   };
   await new Promise<void>((resolve, reject) => {
-    const p = spawn('pg_dump', ['--format=custom', '--no-owner', `--file=${file}`], { env, stdio: 'inherit' });
-    p.on('error', (e) => reject(new Error(`pg_dump introuvable ou en échec : ${e.message}`)));
-    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump a échoué (code ${code})`))));
+    const dumpProcess = spawn('pg_dump', ['--format=custom', '--no-owner', `--file=${file}`], { env, stdio: 'inherit' });
+    dumpProcess.on('error', (error) => reject(new Error(`pg_dump introuvable ou en échec : ${error.message}`)));
+    dumpProcess.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`pg_dump a échoué (code ${code})`))));
   });
   rotate('clutchify-');
   console.log(`Sauvegarde PostgreSQL : ${file}`);

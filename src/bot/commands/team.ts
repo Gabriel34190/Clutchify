@@ -32,258 +32,258 @@ import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
 import { saveAttachment, syncMemberRoles } from '../discord.js';
 import { reply } from '../respond.js';
-import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
+import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, pngAttachment, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { cardShareRow } from '../views/cardShare.js';
 import { buildTeamHistory, buildTeamProfile, renderTeamCardFor, rosterText, teamButtons } from '../views/teamView.js';
 
 const templateChoices = CARD_TEMPLATE_IDS.map((id) => ({ name: CARD_TEMPLATES[id].label, value: id }));
-const roleChoices = (['player', 'substitute', 'coach', 'manager', 'staff'] as const).map((r) => ({ name: ROLE_LABELS[r], value: r }));
+const roleChoices = (['player', 'substitute', 'coach', 'manager', 'staff'] as const).map((role) => ({ name: ROLE_LABELS[role], value: role }));
 
 const data = new SlashCommandBuilder()
   .setName('team')
   .setDescription('Gérer les équipes')
   .setContexts(InteractionContextType.Guild)
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('create')
       .setDescription('Créer une équipe (tu en deviens capitaine)')
-      .addStringOption((o) => o.setName('name').setDescription('Nom de l’équipe').setRequired(true).setMaxLength(32).setMinLength(2))
-      .addStringOption((o) => o.setName('game').setDescription('Jeu').setRequired(true).setAutocomplete(true).setMaxLength(40))
-      .addStringOption((o) => o.setName('tag').setDescription('Tag court (2-5 caractères)').setMaxLength(5))
-      .addStringOption((o) => o.setName('description').setDescription('Description').setMaxLength(500))
-      .addStringOption((o) => o.setName('color').setDescription('Couleur principale (#A855F7)').setMaxLength(7))
-      .addStringOption((o) => o.setName('color2').setDescription('Couleur secondaire (#22D3EE)').setMaxLength(7))
-      .addAttachmentOption((o) => o.setName('logo').setDescription('Logo (PNG/JPG/WEBP)'))
-      .addAttachmentOption((o) => o.setName('banner').setDescription('Bannière'))
-      .addUserOption((o) => o.setName('captain').setDescription('Capitaine (organisateurs uniquement)')),
+      .addStringOption((option) => option.setName('name').setDescription('Nom de l’équipe').setRequired(true).setMaxLength(32).setMinLength(2))
+      .addStringOption((option) => option.setName('game').setDescription('Jeu').setRequired(true).setAutocomplete(true).setMaxLength(40))
+      .addStringOption((option) => option.setName('tag').setDescription('Tag court (2-5 caractères)').setMaxLength(5))
+      .addStringOption((option) => option.setName('description').setDescription('Description').setMaxLength(500))
+      .addStringOption((option) => option.setName('color').setDescription('Couleur principale (#A855F7)').setMaxLength(7))
+      .addStringOption((option) => option.setName('color2').setDescription('Couleur secondaire (#22D3EE)').setMaxLength(7))
+      .addAttachmentOption((option) => option.setName('logo').setDescription('Logo (PNG/JPG/WEBP)'))
+      .addAttachmentOption((option) => option.setName('banner').setDescription('Bannière'))
+      .addUserOption((option) => option.setName('captain').setDescription('Capitaine (organisateurs uniquement)')),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('profile')
       .setDescription('Afficher la fiche d’une équipe')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('edit')
       .setDescription('Modifier une équipe')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
-      .addStringOption((o) => o.setName('name').setDescription('Nouveau nom').setMaxLength(32))
-      .addStringOption((o) => o.setName('game').setDescription('Jeu').setAutocomplete(true))
-      .addStringOption((o) => o.setName('tag').setDescription('Tag (« - » pour retirer)').setMaxLength(5))
-      .addStringOption((o) => o.setName('description').setDescription('Description (« - » pour retirer)').setMaxLength(500))
-      .addStringOption((o) => o.setName('color').setDescription('Couleur principale').setMaxLength(7))
-      .addStringOption((o) => o.setName('color2').setDescription('Couleur secondaire').setMaxLength(7))
-      .addAttachmentOption((o) => o.setName('logo').setDescription('Nouveau logo'))
-      .addAttachmentOption((o) => o.setName('banner').setDescription('Nouvelle bannière')),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
+      .addStringOption((option) => option.setName('name').setDescription('Nouveau nom').setMaxLength(32))
+      .addStringOption((option) => option.setName('game').setDescription('Jeu').setAutocomplete(true))
+      .addStringOption((option) => option.setName('tag').setDescription('Tag (« - » pour retirer)').setMaxLength(5))
+      .addStringOption((option) => option.setName('description').setDescription('Description (« - » pour retirer)').setMaxLength(500))
+      .addStringOption((option) => option.setName('color').setDescription('Couleur principale').setMaxLength(7))
+      .addStringOption((option) => option.setName('color2').setDescription('Couleur secondaire').setMaxLength(7))
+      .addAttachmentOption((option) => option.setName('logo').setDescription('Nouveau logo'))
+      .addAttachmentOption((option) => option.setName('banner').setDescription('Nouvelle bannière')),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('delete')
       .setDescription('Dissoudre une équipe (confirmation demandée)')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('roster')
       .setDescription('Voir l’effectif')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('add')
       .setDescription('Ajouter un membre')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
-      .addUserOption((o) => o.setName('user').setDescription('Membre').setRequired(true))
-      .addStringOption((o) => o.setName('role').setDescription('Rôle').setRequired(true).addChoices(...roleChoices)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
+      .addUserOption((option) => option.setName('user').setDescription('Membre').setRequired(true))
+      .addStringOption((option) => option.setName('role').setDescription('Rôle').setRequired(true).addChoices(...roleChoices)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('remove')
       .setDescription('Retirer un membre')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
-      .addUserOption((o) => o.setName('user').setDescription('Membre').setRequired(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
+      .addUserOption((option) => option.setName('user').setDescription('Membre').setRequired(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('role')
       .setDescription('Changer le rôle d’un membre')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
-      .addUserOption((o) => o.setName('user').setDescription('Membre').setRequired(true))
-      .addStringOption((o) => o.setName('role').setDescription('Nouveau rôle').setRequired(true).addChoices(...roleChoices)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
+      .addUserOption((option) => option.setName('user').setDescription('Membre').setRequired(true))
+      .addStringOption((option) => option.setName('role').setDescription('Nouveau rôle').setRequired(true).addChoices(...roleChoices)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('captain')
       .setDescription('Nommer un nouveau capitaine')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
-      .addUserOption((o) => o.setName('user').setDescription('Nouveau capitaine').setRequired(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true))
+      .addUserOption((option) => option.setName('user').setDescription('Nouveau capitaine').setRequired(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('leave')
       .setDescription('Quitter une équipe')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('history')
       .setDescription('Historique de l’équipe')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe').setRequired(true).setAutocomplete(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('card')
       .setDescription('Générer la Team Card')
-      .addStringOption((o) => o.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true))
-      .addStringOption((o) => o.setName('template').setDescription('Modèle').addChoices(...templateChoices)),
+      .addStringOption((option) => option.setName('team').setDescription('Équipe (par défaut : la tienne)').setAutocomplete(true))
+      .addStringOption((option) => option.setName('template').setDescription('Modèle').addChoices(...templateChoices)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('list')
       .setDescription('Lister les équipes du serveur')
-      .addStringOption((o) => o.setName('game').setDescription('Filtrer par jeu').setAutocomplete(true)),
+      .addStringOption((option) => option.setName('game').setDescription('Filtrer par jeu').setAutocomplete(true)),
   );
 
 /** The team named in the option, or the caller's own roster team. */
-async function teamOrOwn(ctx: AppContext, i: ChatInputCommandInteraction) {
-  const v = i.options.getString('team');
-  if (v) return findTeam(ctx.db, i.guildId!, v);
-  const p = await getPlayerByUser(ctx.db, i.guildId!, i.user.id);
-  const own = p ? rosterMembership(await getActiveMemberships(ctx.db, i.guildId!, p.id)) : undefined;
+async function teamOrOwn(context: AppContext, interaction: ChatInputCommandInteraction) {
+  const teamInput = interaction.options.getString('team');
+  if (teamInput) return findTeam(context.db, interaction.guildId!, teamInput);
+  const player = await getPlayerByUser(context.db, interaction.guildId!, interaction.user.id);
+  const own = player ? rosterMembership(await getActiveMemberships(context.db, interaction.guildId!, player.id)) : undefined;
   if (!own) throw new UserError('Précise une équipe : tu ne fais partie d’aucun effectif.');
   return own.team;
 }
 
-const clear = (v: string | null) => (v === null ? undefined : v.trim() === '-' ? null : v);
+const clear = (value: string | null) => (value === null ? undefined : value.trim() === '-' ? null : value);
 
-async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise<void> {
-  const { actor, guild } = await actorFrom(ctx, i);
-  const sub = i.options.getSubcommand();
-  switch (sub) {
+async function execute(context: AppContext, interaction: ChatInputCommandInteraction): Promise<void> {
+  const { actor, guild } = await actorFrom(context, interaction);
+  const subcommandName = interaction.options.getSubcommand();
+  switch (subcommandName) {
     case 'create': {
-      const captainUser = i.options.getUser('captain');
-      const captainId = captainUser?.id ?? i.user.id;
+      const captainUser = interaction.options.getUser('captain');
+      const captainId = captainUser?.id ?? interaction.user.id;
       if (captainUser && !isOrganizer(actor)) throw new UserError('Seuls les organisateurs peuvent choisir un autre capitaine.');
       // A captain needs a profile: create a minimal one from their display name if missing.
-      const display = captainUser ? captainUser.displayName : (i.member && 'displayName' in i.member ? i.member.displayName : i.user.displayName);
-      await getOrCreatePlayer(ctx.db, actor.guildId, captainId, display);
-      const logoMediaId = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('logo'), 'team_logo', i.user.id);
-      const bannerMediaId = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('banner'), 'team_banner', i.user.id);
-      const team = await createTeam(ctx.db, actor, {
-        name: i.options.getString('name', true),
-        game: i.options.getString('game', true),
-        tag: i.options.getString('tag'),
-        description: i.options.getString('description'),
-        primaryColor: i.options.getString('color'),
-        secondaryColor: i.options.getString('color2'),
+      const display = captainUser ? captainUser.displayName : (interaction.member && 'displayName' in interaction.member ? interaction.member.displayName : interaction.user.displayName);
+      await getOrCreatePlayer(context.db, actor.guildId, captainId, display);
+      const logoMediaId = await saveAttachment(context, actor.guildId, interaction.options.getAttachment('logo'), 'team_logo', interaction.user.id);
+      const bannerMediaId = await saveAttachment(context, actor.guildId, interaction.options.getAttachment('banner'), 'team_banner', interaction.user.id);
+      const team = await createTeam(context.db, actor, {
+        name: interaction.options.getString('name', true),
+        game: interaction.options.getString('game', true),
+        tag: interaction.options.getString('tag'),
+        description: interaction.options.getString('description'),
+        primaryColor: interaction.options.getString('color'),
+        secondaryColor: interaction.options.getString('color2'),
         logoMediaId,
         bannerMediaId,
         captainUserId: captainId,
       });
-      await syncMemberRoles(ctx, guild, [captainId]);
-      const profile = await buildTeamProfile(ctx, team);
-      await reply(i, { content: `🎉 L’équipe **${team.name}** est née ! Ajoute des joueurs avec \`/team add\`.`, ...profile, components: [teamButtons(team)] });
+      await syncMemberRoles(context, guild, [captainId]);
+      const profile = await buildTeamProfile(context, team);
+      await reply(interaction, { content: `🎉 L’équipe **${team.name}** est née ! Ajoute des joueurs avec \`/team add\`.`, ...profile, components: [teamButtons(team)] });
       return;
     }
     case 'profile': {
-      const team = await teamOrOwn(ctx, i);
-      const profile = await buildTeamProfile(ctx, team);
-      await reply(i, { ...profile, components: [teamButtons(team)] });
+      const team = await teamOrOwn(context, interaction);
+      const profile = await buildTeamProfile(context, team);
+      await reply(interaction, { ...profile, components: [teamButtons(team)] });
       return;
     }
     case 'edit': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      const logo = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('logo'), 'team_logo', i.user.id);
-      const banner = await saveAttachment(ctx, actor.guildId, i.options.getAttachment('banner'), 'team_banner', i.user.id);
-      const updated = await updateTeam(ctx.db, actor, team.id, {
-        name: i.options.getString('name') ?? undefined,
-        game: i.options.getString('game') ?? undefined,
-        tag: clear(i.options.getString('tag')),
-        description: clear(i.options.getString('description')),
-        primaryColor: clear(i.options.getString('color')),
-        secondaryColor: clear(i.options.getString('color2')),
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      const logo = await saveAttachment(context, actor.guildId, interaction.options.getAttachment('logo'), 'team_logo', interaction.user.id);
+      const banner = await saveAttachment(context, actor.guildId, interaction.options.getAttachment('banner'), 'team_banner', interaction.user.id);
+      const updated = await updateTeam(context.db, actor, team.id, {
+        name: interaction.options.getString('name') ?? undefined,
+        game: interaction.options.getString('game') ?? undefined,
+        tag: clear(interaction.options.getString('tag')),
+        description: clear(interaction.options.getString('description')),
+        primaryColor: clear(interaction.options.getString('color')),
+        secondaryColor: clear(interaction.options.getString('color2')),
         logoMediaId: logo,
         bannerMediaId: banner,
       });
-      const profile = await buildTeamProfile(ctx, updated);
-      await reply(i, { content: '✅ Équipe mise à jour.', ...profile, components: [teamButtons(updated)] });
+      const profile = await buildTeamProfile(context, updated);
+      await reply(interaction, { content: '✅ Équipe mise à jour.', ...profile, components: [teamButtons(updated)] });
       return;
     }
     case 'delete': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      await reply(i, {
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      await reply(interaction, {
         embeds: [warningEmbed('Dissoudre l’équipe ?', `**${team.name}** sera dissoute et tous ses membres libérés. Ses résultats passés restent dans l’historique.\n\nCette action est **irréversible**.`)],
         components: [
           new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId(cid('team', 'del', team.id)).setLabel('Dissoudre définitivement').setStyle(ButtonStyle.Danger),
-            new ButtonBuilder().setCustomId(cid('team', 'cancel')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(customId('team', 'del', team.id)).setLabel('Dissoudre définitivement').setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId(customId('team', 'cancel')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
           ),
         ],
       });
       return;
     }
     case 'roster': {
-      const team = await teamOrOwn(ctx, i);
-      const roster = await getRoster(ctx.db, team.id);
-      await reply(i, { embeds: [brandEmbed(team.primaryColor ?? undefined).setTitle(`👥 Effectif — ${team.name}`).setDescription(rosterText(roster))] });
+      const team = await teamOrOwn(context, interaction);
+      const roster = await getRoster(context.db, team.id);
+      await reply(interaction, { embeds: [brandEmbed(team.primaryColor ?? undefined).setTitle(`👥 Effectif — ${team.name}`).setDescription(rosterText(roster))] });
       return;
     }
     case 'add': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      const user = i.options.getUser('user', true);
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      const user = interaction.options.getUser('user', true);
       if (user.bot) throw new UserError('Un bot ne peut pas rejoindre une équipe.');
-      const member = await i.guild?.members.fetch(user.id).catch(() => null);
-      await getOrCreatePlayer(ctx.db, actor.guildId, user.id, member?.displayName ?? user.displayName);
-      const role = i.options.getString('role', true) as MemberRole;
-      await addMember(ctx.db, actor, team.id, user.id, role);
-      await syncMemberRoles(ctx, guild, [user.id]);
-      await reply(i, { embeds: [successEmbed('Membre ajouté', `<@${user.id}> rejoint **${team.name}** en tant que ${ROLE_LABELS[role]}.`)], allowedMentions: { users: [user.id] } });
+      const member = await interaction.guild?.members.fetch(user.id).catch(() => null);
+      await getOrCreatePlayer(context.db, actor.guildId, user.id, member?.displayName ?? user.displayName);
+      const role = interaction.options.getString('role', true) as MemberRole;
+      await addMember(context.db, actor, team.id, user.id, role);
+      await syncMemberRoles(context, guild, [user.id]);
+      await reply(interaction, { embeds: [successEmbed('Membre ajouté', `<@${user.id}> rejoint **${team.name}** en tant que ${ROLE_LABELS[role]}.`)], allowedMentions: { users: [user.id] } });
       return;
     }
     case 'remove': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      const user = i.options.getUser('user', true);
-      const p = await removeMember(ctx.db, actor, team.id, user.id);
-      await syncMemberRoles(ctx, guild, [user.id]);
-      await reply(i, { embeds: [successEmbed('Membre retiré', `**${p.competitiveName}** ne fait plus partie de **${team.name}**.`)] });
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      const user = interaction.options.getUser('user', true);
+      const removed = await removeMember(context.db, actor, team.id, user.id);
+      await syncMemberRoles(context, guild, [user.id]);
+      await reply(interaction, { embeds: [successEmbed('Membre retiré', `**${removed.competitiveName}** ne fait plus partie de **${team.name}**.`)] });
       return;
     }
     case 'role': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      const user = i.options.getUser('user', true);
-      const role = i.options.getString('role', true) as MemberRole;
-      await changeMemberRole(ctx.db, actor, team.id, user.id, role);
-      await syncMemberRoles(ctx, guild, [user.id]);
-      await reply(i, { embeds: [successEmbed('Rôle modifié', `<@${user.id}> est désormais ${ROLE_LABELS[role]} de **${team.name}**.`)] });
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      const user = interaction.options.getUser('user', true);
+      const role = interaction.options.getString('role', true) as MemberRole;
+      await changeMemberRole(context.db, actor, team.id, user.id, role);
+      await syncMemberRoles(context, guild, [user.id]);
+      await reply(interaction, { embeds: [successEmbed('Rôle modifié', `<@${user.id}> est désormais ${ROLE_LABELS[role]} de **${team.name}**.`)] });
       return;
     }
     case 'captain': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      const user = i.options.getUser('user', true);
-      const res = await setCaptain(ctx.db, actor, team.id, user.id);
-      await syncMemberRoles(ctx, guild, [user.id, ...(res.previous ? [res.previous.userId] : [])]);
-      await reply(i, { embeds: [successEmbed('Nouveau capitaine', `👑 **${res.next.competitiveName}** est le nouveau capitaine de **${team.name}**.`)] });
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      const user = interaction.options.getUser('user', true);
+      const captaincy = await setCaptain(context.db, actor, team.id, user.id);
+      await syncMemberRoles(context, guild, [user.id, ...(captaincy.previous ? [captaincy.previous.userId] : [])]);
+      await reply(interaction, { embeds: [successEmbed('Nouveau capitaine', `👑 **${captaincy.next.competitiveName}** est le nouveau capitaine de **${team.name}**.`)] });
       return;
     }
     case 'leave': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      await removeMember(ctx.db, actor, team.id, i.user.id);
-      await syncMemberRoles(ctx, guild, [i.user.id]);
-      await reply(i, { embeds: [successEmbed('Équipe quittée', `Tu as quitté **${team.name}**.`)] });
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      await removeMember(context.db, actor, team.id, interaction.user.id);
+      await syncMemberRoles(context, guild, [interaction.user.id]);
+      await reply(interaction, { embeds: [successEmbed('Équipe quittée', `Tu as quitté **${team.name}**.`)] });
       return;
     }
     case 'history': {
-      const team = await findTeam(ctx.db, actor.guildId, i.options.getString('team', true));
-      await reply(i, { embeds: [await buildTeamHistory(ctx, team)] });
+      const team = await findTeam(context.db, actor.guildId, interaction.options.getString('team', true));
+      await reply(interaction, { embeds: [await buildTeamHistory(context, team)] });
       return;
     }
     case 'card': {
-      const team = await teamOrOwn(ctx, i);
-      const template = i.options.getString('template') ?? guild.defaultCardTemplate;
-      const png = await renderTeamCardFor(ctx, team, template);
-      await reply(i, {
+      const team = await teamOrOwn(context, interaction);
+      const template = interaction.options.getString('template') ?? guild.defaultCardTemplate;
+      const png = await renderTeamCardFor(context, team, template);
+      await reply(interaction, {
         content: `🃏 Team Card **${team.name}** · modèle ${CARD_TEMPLATES[template as keyof typeof CARD_TEMPLATES]?.label ?? template}. Télécharge l’image ou publie-la dans le salon.`,
         files: [pngAttachment(png, `team-${team.name}-${template}`)],
         components: [cardShareRow('t', team.id, template)],
@@ -291,9 +291,9 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
       return;
     }
     case 'list': {
-      const teams = await listTeams(ctx.db, actor.guildId, i.options.getString('game') ?? undefined);
-      const lines = teams.slice(0, 40).map((t) => `• **${t.name}**${t.tag ? ` [${t.tag}]` : ''} · ${t.game}`);
-      await reply(i, { embeds: [infoEmbed(`🛡️ Équipes (${teams.length})`, lines.join('\n') || '_Aucune équipe. Crée la première avec `/team create` !_')] });
+      const teams = await listTeams(context.db, actor.guildId, interaction.options.getString('game') ?? undefined);
+      const lines = teams.slice(0, 40).map((team) => `• **${team.name}**${team.tag ? ` [${team.tag}]` : ''} · ${team.game}`);
+      await reply(interaction, { embeds: [infoEmbed(`🛡️ Équipes (${teams.length})`, lines.join('\n') || '_Aucune équipe. Crée la première avec `/team create` !_')] });
       return;
     }
   }
@@ -301,15 +301,15 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
 
 export const teamCommand: SlashCommand = {
   data,
-  defer: (i) => (['profile', 'roster', 'list', 'history', 'create'].includes(i.options.getSubcommand()) ? 'public' : 'ephemeral'),
-  heavy: (i) => i.options.getSubcommand() === 'card',
+  defer: (interaction) => (['profile', 'roster', 'list', 'history', 'create'].includes(interaction.options.getSubcommand()) ? 'public' : 'ephemeral'),
+  heavy: (interaction) => interaction.options.getSubcommand() === 'card',
   execute,
 };
 
 /** Modal used by the setup wizard ("create your first team"). */
 export function teamCreateModal(): ModalBuilder {
   return new ModalBuilder()
-    .setCustomId(cid('team', 'create'))
+    .setCustomId(customId('team', 'create'))
     .setTitle('Créer une équipe')
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Nom de l’équipe').setStyle(TextInputStyle.Short).setMinLength(2).setMaxLength(32).setRequired(true)),
@@ -321,56 +321,56 @@ export function teamCreateModal(): ModalBuilder {
 
 export const teamComponents: ComponentHandler = {
   prefix: 'team',
-  async handle(ctx, i, action, args) {
-    const { actor, guild } = await actorFrom(ctx, i);
+  async handle(context, interaction, action, args) {
+    const { actor, guild } = await actorFrom(context, interaction);
     switch (action) {
       case 'roster': {
-        const team = await requireTeam(ctx.db, actor.guildId, args[0]!);
-        await reply(i, { ephemeral: true, embeds: [brandEmbed(team.primaryColor ?? undefined).setTitle(`👥 Effectif — ${team.name}`).setDescription(rosterText(await getRoster(ctx.db, team.id)))] });
+        const team = await requireTeam(context.db, actor.guildId, args[0]!);
+        await reply(interaction, { ephemeral: true, embeds: [brandEmbed(team.primaryColor ?? undefined).setTitle(`👥 Effectif — ${team.name}`).setDescription(rosterText(await getRoster(context.db, team.id)))] });
         return;
       }
       case 'history': {
-        const team = await requireTeam(ctx.db, actor.guildId, args[0]!);
-        await reply(i, { ephemeral: true, embeds: [await buildTeamHistory(ctx, team)] });
+        const team = await requireTeam(context.db, actor.guildId, args[0]!);
+        await reply(interaction, { ephemeral: true, embeds: [await buildTeamHistory(context, team)] });
         return;
       }
       case 'card': {
-        if (!i.isButton()) return;
-        await i.deferReply({ flags: 64 });
-        const team = await requireTeam(ctx.db, actor.guildId, args[0]!);
-        const png = await renderTeamCardFor(ctx, team, guild.defaultCardTemplate);
-        await reply(i, { files: [pngAttachment(png, `team-${team.name}`)], components: [cardShareRow('t', team.id, guild.defaultCardTemplate)] });
+        if (!interaction.isButton()) return;
+        await interaction.deferReply({ flags: 64 });
+        const team = await requireTeam(context.db, actor.guildId, args[0]!);
+        const png = await renderTeamCardFor(context, team, guild.defaultCardTemplate);
+        await reply(interaction, { files: [pngAttachment(png, `team-${team.name}`)], components: [cardShareRow('t', team.id, guild.defaultCardTemplate)] });
         return;
       }
       case 'del': {
-        if (!i.isButton()) return;
-        const res = await deleteTeam(ctx.db, actor, args[0]!);
-        await i.update({ embeds: [successEmbed('Équipe dissoute', `**${res.team.name}** a été dissoute.`)], components: [] });
-        await syncMemberRoles(ctx, guild, res.formerUserIds);
+        if (!interaction.isButton()) return;
+        const deleted = await deleteTeam(context.db, actor, args[0]!);
+        await interaction.update({ embeds: [successEmbed('Équipe dissoute', `**${deleted.team.name}** a été dissoute.`)], components: [] });
+        await syncMemberRoles(context, guild, deleted.formerUserIds);
         return;
       }
       case 'cancel': {
-        if (i.isButton()) await i.update({ embeds: [infoEmbed('Action annulée')], components: [] });
+        if (interaction.isButton()) await interaction.update({ embeds: [infoEmbed('Action annulée')], components: [] });
         return;
       }
       case 'createModal': {
-        if (i.isButton()) await i.showModal(teamCreateModal());
+        if (interaction.isButton()) await interaction.showModal(teamCreateModal());
         return;
       }
       case 'create': {
-        if (!i.isModalSubmit()) return;
-        await i.deferReply({ flags: 64 });
-        const display = i.member && 'displayName' in i.member ? i.member.displayName : i.user.displayName;
-        await getOrCreatePlayer(ctx.db, actor.guildId, i.user.id, display);
-        const team = await createTeam(ctx.db, actor, {
-          name: i.fields.getTextInputValue('name'),
-          game: i.fields.getTextInputValue('game'),
-          tag: i.fields.getTextInputValue('tag') || null,
-          description: i.fields.getTextInputValue('description') || null,
+        if (!interaction.isModalSubmit()) return;
+        await interaction.deferReply({ flags: 64 });
+        const display = interaction.member && 'displayName' in interaction.member ? interaction.member.displayName : interaction.user.displayName;
+        await getOrCreatePlayer(context.db, actor.guildId, interaction.user.id, display);
+        const team = await createTeam(context.db, actor, {
+          name: interaction.fields.getTextInputValue('name'),
+          game: interaction.fields.getTextInputValue('game'),
+          tag: interaction.fields.getTextInputValue('tag') || null,
+          description: interaction.fields.getTextInputValue('description') || null,
         });
-        await syncMemberRoles(ctx, guild, [i.user.id]);
-        const profile = await buildTeamProfile(ctx, team);
-        await reply(i, { content: `🎉 **${team.name}** est créée et tu en es le capitaine ! Ajoute des joueurs avec \`/team add\`.`, ...profile, components: [teamButtons(team)] });
+        await syncMemberRoles(context, guild, [interaction.user.id]);
+        const profile = await buildTeamProfile(context, team);
+        await reply(interaction, { content: `🎉 **${team.name}** est créée et tu en es le capitaine ! Ajoute des joueurs avec \`/team add\`.`, ...profile, components: [teamButtons(team)] });
         return;
       }
     }

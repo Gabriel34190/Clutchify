@@ -10,59 +10,59 @@ export const CSV_DELIMITER = ';';
 
 function detectDelimiter(text: string): string {
   const firstLine = text.slice(0, text.search(/\r?\n|$/));
-  const count = (c: string) => firstLine.split(c).length - 1;
+  const count = (candidate: string) => firstLine.split(candidate).length - 1;
   return count(';') > count(',') ? ';' : ',';
 }
 
 /** Parses CSV text into rows keyed by the (trimmed, lower-cased) header names. */
 export function parseCsv(input: string): CsvRow[] {
   const text = input.replace(/^﻿/, '');
-  const d = detectDelimiter(text);
+  const delimiter = detectDelimiter(text);
   const records: string[][] = [];
   let field = '';
   let record: string[] = [];
   let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]!;
     if (quoted) {
-      if (c === '"') {
-        if (text[i + 1] === '"') {
+      if (char === '"') {
+        if (text[index + 1] === '"') {
           field += '"';
-          i++;
+          index++;
         } else quoted = false;
-      } else field += c;
+      } else field += char;
       continue;
     }
-    if (c === '"' && field === '') quoted = true;
-    else if (c === d) {
+    if (char === '"' && field === '') quoted = true;
+    else if (char === delimiter) {
       record.push(field);
       field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[index + 1] === '\n') index++;
       record.push(field);
       records.push(record);
       record = [];
       field = '';
-    } else field += c;
+    } else field += char;
   }
   if (field !== '' || record.length) {
     record.push(field);
     records.push(record);
   }
-  const nonEmpty = records.filter((r) => r.some((v) => v.trim() !== ''));
+  const nonEmpty = records.filter((row) => row.some((value) => value.trim() !== ''));
   if (nonEmpty.length === 0) return [];
-  const header = nonEmpty[0]!.map((h) => h.trim().toLowerCase());
-  return nonEmpty.slice(1).map((r) => Object.fromEntries(header.map((h, i) => [h, (r[i] ?? '').trim()])));
+  const header = nonEmpty[0]!.map((name) => name.trim().toLowerCase());
+  return nonEmpty.slice(1).map((row) => Object.fromEntries(header.map((column, index) => [column, (row[index] ?? '').trim()])));
 }
 
 function escape(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = value instanceof Date ? value.toISOString() : String(value);
-  return /[";\n\r,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const text = value instanceof Date ? value.toISOString() : String(value);
+  return /[";\n\r,]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /** Serializes rows; columns follow `columns` order. */
 export function toCsv(columns: string[], rows: Record<string, unknown>[]): string {
-  const lines = [columns.join(CSV_DELIMITER), ...rows.map((r) => columns.map((c) => escape(r[c])).join(CSV_DELIMITER))];
+  const lines = [columns.join(CSV_DELIMITER), ...rows.map((row) => columns.map((column) => escape(row[column])).join(CSV_DELIMITER))];
   return `﻿${lines.join('\r\n')}\r\n`;
 }

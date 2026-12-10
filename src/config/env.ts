@@ -12,22 +12,22 @@ if (existsSync('.env') && typeof process.loadEnvFile === 'function') {
 const csv = z
   .string()
   .default('')
-  .transform((v) =>
-    v
+  .transform((value) =>
+    value
       .split(',')
-      .map((s) => s.trim())
+      .map((item) => item.trim())
       .filter(Boolean),
   );
 
 const bool = z
   .string()
   .default('false')
-  .transform((v) => ['1', 'true', 'yes', 'on'].includes(v.toLowerCase()));
+  .transform((value) => ['1', 'true', 'yes', 'on'].includes(value.toLowerCase()));
 
 const optionalUrl = z
   .string()
   .default('')
-  .transform((v) => (v.trim() === '' ? undefined : v.trim()))
+  .transform((value) => (value.trim() === '' ? undefined : value.trim()))
   .pipe(z.url().optional());
 
 const schema = z.object({
@@ -56,7 +56,7 @@ export type AppConfig = z.infer<typeof schema>;
 function load(): AppConfig {
   const parsed = schema.safeParse(process.env);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    const issues = parsed.error.issues.map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`).join('\n');
     throw new Error(`Configuration invalide :\n${issues}`);
   }
   return parsed.data;
@@ -66,9 +66,9 @@ export const config: AppConfig = load();
 
 /** Throws a clear error if a variable needed by the current process is missing. */
 export function requireConfig<K extends keyof AppConfig>(...keys: K[]): void {
-  const missing = keys.filter((k) => {
-    const v = config[k];
-    return v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+  const missing = keys.filter((key) => {
+    const value = config[key];
+    return value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
   });
   if (missing.length > 0) {
     throw new Error(`Variables d'environnement manquantes : ${missing.join(', ')} (voir .env.example)`);

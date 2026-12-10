@@ -22,7 +22,7 @@ import {
 import { planSingleElimination, sortPlanned } from '../../services/bracket.js';
 import type { AppContext } from '../context.js';
 import { announce } from '../discord.js';
-import { cid } from '../types.js';
+import { customId } from '../types.js';
 import { brandEmbed, field, groupName, matchLine, pngAttachment, truncate } from '../ui/embeds.js';
 
 export const STATUS_LABELS: Record<Tournament['status'], string> = {
@@ -32,188 +32,188 @@ export const STATUS_LABELS: Record<Tournament['status'], string> = {
   cancelled: '🚫 Annulé',
 };
 
-export function tournamentButtons(t: Tournament) {
+export function tournamentButtons(tournament: Tournament) {
   const row = new ActionRowBuilder<ButtonBuilder>();
-  if (t.status === 'registration') {
-    row.addComponents(new ButtonBuilder().setCustomId(cid('tn', 'reg', t.id)).setLabel('Inscrire mon équipe').setEmoji('✍️').setStyle(ButtonStyle.Success));
+  if (tournament.status === 'registration') {
+    row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'reg', tournament.id)).setLabel('Inscrire mon équipe').setEmoji('✍️').setStyle(ButtonStyle.Success));
   }
   row.addComponents(
-    new ButtonBuilder().setCustomId(cid('tn', 'teams', t.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(cid('tn', 'bracket', t.id)).setLabel(t.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(t.status === 'registration'),
+    new ButtonBuilder().setCustomId(customId('tn', 'teams', tournament.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(customId('tn', 'bracket', tournament.id)).setLabel(tournament.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(tournament.status === 'registration'),
   );
-  if (t.status === 'ongoing' || t.status === 'completed') {
-    row.addComponents(new ButtonBuilder().setCustomId(cid('tn', 'mvp', t.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Secondary));
+  if (tournament.status === 'ongoing' || tournament.status === 'completed') {
+    row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'mvp', tournament.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Secondary));
   }
   return row;
 }
 
 /** Bracket image style of a tournament: theme, custom colour, neon, background, team logos, champion. */
-export async function bracketStyleFor(ctx: AppContext, t: Tournament, teamList: Team[]): Promise<Partial<BracketStyle>> {
-  const theme = bracketTheme(t.bracketTheme);
-  const [background, tournamentLogo, ...logoImgs] = await Promise.all([
-    getMedia(ctx.db, t.guildId, t.bracketBgMediaId).then((m) => tryLoadImage(m?.data)),
-    getMedia(ctx.db, t.guildId, t.logoMediaId).then((m) => tryLoadImage(m?.data)),
-    ...teamList.map((team) => getMedia(ctx.db, t.guildId, team.logoMediaId).then((m) => tryLoadImage(m?.data))),
+export async function bracketStyleFor(context: AppContext, tournament: Tournament, teamList: Team[]): Promise<Partial<BracketStyle>> {
+  const theme = bracketTheme(tournament.bracketTheme);
+  const [background, tournamentLogo, ...logoImages] = await Promise.all([
+    getMedia(context.db, tournament.guildId, tournament.bracketBgMediaId).then((match) => tryLoadImage(match?.data)),
+    getMedia(context.db, tournament.guildId, tournament.logoMediaId).then((match) => tryLoadImage(match?.data)),
+    ...teamList.map((team) => getMedia(context.db, tournament.guildId, team.logoMediaId).then((match) => tryLoadImage(match?.data))),
   ]);
   const logos = new Map<string, NonNullable<typeof background>>();
-  teamList.forEach((team, i) => {
-    const img = logoImgs[i];
-    if (img) logos.set(team.id, img);
+  teamList.forEach((team, index) => {
+    const logo = logoImages[index];
+    if (logo) logos.set(team.id, logo);
   });
   return {
-    accent: t.bracketColor !== null ? colorToHex(t.bracketColor) : theme.accent,
-    bg: theme.bg,
-    neon: t.bracketNeon,
+    accent: tournament.bracketColor !== null ? colorToHex(tournament.bracketColor) : theme.accent,
+    backdropGradient: theme.backdropGradient,
+    neon: tournament.bracketNeon,
     background,
     tournamentLogo,
     logos,
-    championId: t.status === 'completed' ? t.winnerTeamId : null,
+    championId: tournament.status === 'completed' ? tournament.winnerTeamId : null,
   };
 }
 
-export async function buildTournamentInfo(ctx: AppContext, t: Tournament): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
-  const entries = await listEntries(ctx.db, t.id, ['approved', 'pending']);
-  const approved = entries.filter((e) => e.status === 'approved');
-  const winner = t.winnerTeamId ? (await teamNames(ctx.db, [t.winnerTeamId])).get(t.winnerTeamId) : undefined;
-  const e = brandEmbed(t.status === 'completed' ? EMBED_COLORS.gold : undefined)
-    .setTitle(`🏆 ${t.name}`)
-    .setDescription(truncate(t.description ?? '_Pas de description._', 1000))
+export async function buildTournamentInfo(context: AppContext, tournament: Tournament): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
+  const entries = await listEntries(context.db, tournament.id, ['approved', 'pending']);
+  const approved = entries.filter((entry) => entry.status === 'approved');
+  const winner = tournament.winnerTeamId ? (await teamNames(context.db, [tournament.winnerTeamId])).get(tournament.winnerTeamId) : undefined;
+  const embed = brandEmbed(tournament.status === 'completed' ? EMBED_COLORS.gold : undefined)
+    .setTitle(`🏆 ${tournament.name}`)
+    .setDescription(truncate(tournament.description ?? '_Pas de description._', 1000))
     .addFields(
-      field('Statut', STATUS_LABELS[t.status]),
-      field('Jeu', t.game),
-      field('Format', `${FORMAT_LABELS[t.format]}${t.format === 'swiss' && t.swissRounds ? ` · ${t.swissRounds} rondes` : ''}${t.groupCount && (t.format === 'group_stage' || t.format === 'groups_playoffs') ? ` · ${t.groupCount} groupes${t.advancePerGroup ? `, ${t.advancePerGroup} qualifiés/groupe` : ''}` : ''}`),
-      field('Matchs', `Bo${t.bestOf}${t.finalBestOf ? ` · finale Bo${t.finalBestOf}` : ''}`),
-      field('Équipes', `${approved.length}/${t.maxTeams}${entries.length > approved.length ? ` (+${entries.length - approved.length} en attente)` : ''}`),
-      field('Début', t.startsAt ? `${discordTime(t.startsAt, 'F')} (${discordTime(t.startsAt, 'R')})` : 'À annoncer'),
-      field('ID', `\`${t.id.slice(0, 8)}\``),
+      field('Statut', STATUS_LABELS[tournament.status]),
+      field('Jeu', tournament.game),
+      field('Format', `${FORMAT_LABELS[tournament.format]}${tournament.format === 'swiss' && tournament.swissRounds ? ` · ${tournament.swissRounds} rondes` : ''}${tournament.groupCount && (tournament.format === 'group_stage' || tournament.format === 'groups_playoffs') ? ` · ${tournament.groupCount} groupes${tournament.advancePerGroup ? `, ${tournament.advancePerGroup} qualifiés/groupe` : ''}` : ''}`),
+      field('Matchs', `Bo${tournament.bestOf}${tournament.finalBestOf ? ` · finale Bo${tournament.finalBestOf}` : ''}`),
+      field('Équipes', `${approved.length}/${tournament.maxTeams}${entries.length > approved.length ? ` (+${entries.length - approved.length} en attente)` : ''}`),
+      field('Début', tournament.startsAt ? `${discordTime(tournament.startsAt, 'F')} (${discordTime(tournament.startsAt, 'R')})` : 'À annoncer'),
+      field('ID', `\`${tournament.id.slice(0, 8)}\``),
     );
-  if (t.requirements || t.minRosterSize > 1) {
-    e.addFields(field('Conditions', [t.minRosterSize > 1 ? `Effectif minimum : ${t.minRosterSize} joueurs` : '', t.requirements ?? ''].filter(Boolean).join('\n'), false));
+  if (tournament.requirements || tournament.minRosterSize > 1) {
+    embed.addFields(field('Conditions', [tournament.minRosterSize > 1 ? `Effectif minimum : ${tournament.minRosterSize} joueurs` : '', tournament.requirements ?? ''].filter(Boolean).join('\n'), false));
   }
-  if (winner) e.addFields(field('🥇 Champion', `**${winner.name}**`, false));
+  if (winner) embed.addFields(field('🥇 Champion', `**${winner.name}**`, false));
   const files: AttachmentBuilder[] = [];
-  const logo = await getMedia(ctx.db, t.guildId, t.logoMediaId);
-  const banner = await getMedia(ctx.db, t.guildId, t.bannerMediaId);
+  const logo = await getMedia(context.db, tournament.guildId, tournament.logoMediaId);
+  const banner = await getMedia(context.db, tournament.guildId, tournament.bannerMediaId);
   if (logo) {
     files.push(pngAttachment(logo.data, 'tlogo'));
-    e.setThumbnail('attachment://tlogo.png');
+    embed.setThumbnail('attachment://tlogo.png');
   }
   if (banner) {
     files.push(pngAttachment(banner.data, 'tbanner'));
-    e.setImage('attachment://tbanner.png');
+    embed.setImage('attachment://tbanner.png');
   }
-  return { embeds: [e], files };
+  return { embeds: [embed], files };
 }
 
 function standingsTable(rows: { teamId: string; played: number; wins: number; losses: number; diff: number; buchholz: number }[], names: Map<string, Team>, swiss: boolean): string {
   const header = `#  ${'Équipe'.padEnd(18)} J  V  D  ${swiss ? 'Bh ' : ''}Diff`;
-  const lines = rows.map((r, i) => {
-    const n = (names.get(r.teamId)?.name ?? '?').slice(0, 18).padEnd(18);
-    return `${String(i + 1).padEnd(2)} ${n} ${String(r.played).padEnd(2)} ${String(r.wins).padEnd(2)} ${String(r.losses).padEnd(2)} ${swiss ? String(r.buchholz).padEnd(3) : ''}${r.diff > 0 ? '+' : ''}${r.diff}`;
+  const lines = rows.map((row, index) => {
+    const paddedName = (names.get(row.teamId)?.name ?? '?').slice(0, 18).padEnd(18);
+    return `${String(index + 1).padEnd(2)} ${paddedName} ${String(row.played).padEnd(2)} ${String(row.wins).padEnd(2)} ${String(row.losses).padEnd(2)} ${swiss ? String(row.buchholz).padEnd(3) : ''}${row.diff > 0 ? '+' : ''}${row.diff}`;
   });
   return `\`\`\`\n${header}\n${lines.join('\n')}\n\`\`\``;
 }
 
 /** Bracket (image) for elimination formats, standings (table) for league formats, plus open matches. */
-export async function buildBracketView(ctx: AppContext, t: Tournament): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
-  const ms = await listMatches(ctx.db, t.id);
-  const names = await teamNames(ctx.db, ms.flatMap((m) => [m.team1Id, m.team2Id]).concat((await listEntries(ctx.db, t.id, ['approved', 'disqualified'])).map((e) => e.teamId)));
+export async function buildBracketView(context: AppContext, tournament: Tournament): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
+  const tournamentMatches = await listMatches(context.db, tournament.id);
+  const names = await teamNames(context.db, tournamentMatches.flatMap((match) => [match.team1Id, match.team2Id]).concat((await listEntries(context.db, tournament.id, ['approved', 'disqualified'])).map((entry) => entry.teamId)));
   const embeds: EmbedBuilder[] = [];
   const files: AttachmentBuilder[] = [];
-  const e = brandEmbed().setTitle(`📊 ${t.name} — ${FORMAT_LABELS[t.format]}`).setDescription(STATUS_LABELS[t.status]);
-  if (ms.length === 0) {
-    e.setDescription('Le bracket sera généré au lancement du tournoi (`/tournament start`).');
-    return { embeds: [e], files };
+  const embed = brandEmbed().setTitle(`📊 ${tournament.name} — ${FORMAT_LABELS[tournament.format]}`).setDescription(STATUS_LABELS[tournament.status]);
+  if (tournamentMatches.length === 0) {
+    embed.setDescription('Le bracket sera généré au lancement du tournoi (`/tournament start`).');
+    return { embeds: [embed], files };
   }
-  const hasElim = ms.some((m) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(m.stage));
-  if (t.format === 'round_robin' || t.format === 'swiss' || t.format === 'group_stage' || t.format === 'groups_playoffs') {
-    const tables = await computeTournamentStandings(ctx.db, t, t.format === 'swiss' ? 'swiss' : t.format === 'round_robin' ? undefined : 'group');
-    for (const tb of tables) {
-      e.addFields(field(tb.groupIndex !== null && tables.length > 1 ? groupName(tb.groupIndex) : t.format === 'swiss' ? `Classement suisse (ronde ${String(t.state.currentRound ?? 1)}/${String(t.state.swissRounds ?? '?')})` : 'Classement', standingsTable(tb.standings, names, t.format === 'swiss'), false));
+  const hasElimination = tournamentMatches.some((match) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(match.stage));
+  if (tournament.format === 'round_robin' || tournament.format === 'swiss' || tournament.format === 'group_stage' || tournament.format === 'groups_playoffs') {
+    const tables = await computeTournamentStandings(context.db, tournament, tournament.format === 'swiss' ? 'swiss' : tournament.format === 'round_robin' ? undefined : 'group');
+    for (const table of tables) {
+      embed.addFields(field(table.groupIndex !== null && tables.length > 1 ? groupName(table.groupIndex) : tournament.format === 'swiss' ? `Classement suisse (ronde ${String(tournament.state.currentRound ?? 1)}/${String(tournament.state.swissRounds ?? '?')})` : 'Classement', standingsTable(table.standings, names, tournament.format === 'swiss'), false));
     }
   }
-  if (hasElim) {
+  if (hasElimination) {
     const nameMap = new Map([...names.entries()].map(([id, team]) => [id, team.name]));
-    files.push(pngAttachment(renderBracketImage(t.name, ms, nameMap, await bracketStyleFor(ctx, t, [...names.values()])), 'bracket'));
-    e.setImage('attachment://bracket.png');
+    files.push(pngAttachment(renderBracketImage(tournament.name, tournamentMatches, nameMap, await bracketStyleFor(context, tournament, [...names.values()])), 'bracket'));
+    embed.setImage('attachment://bracket.png');
   }
-  embeds.push(e);
-  const open = ms.filter((m) => m.status === 'ready' || m.status === 'reported');
+  embeds.push(embed);
+  const open = tournamentMatches.filter((match) => match.status === 'ready' || match.status === 'reported');
   if (open.length) {
-    embeds.push(brandEmbed().setTitle('🎮 Matchs à jouer').setDescription(truncate(open.map((m) => matchLine(m, names)).join('\n'), 4000)));
+    embeds.push(brandEmbed().setTitle('🎮 Matchs à jouer').setDescription(truncate(open.map((match) => matchLine(match, names)).join('\n'), 4000)));
   }
   return { embeds, files };
 }
 
-async function captainsMention(ctx: AppContext, teamIds: (string | null)[]): Promise<string[]> {
+async function captainsMention(context: AppContext, teamIds: (string | null)[]): Promise<string[]> {
   const ids: string[] = [];
   for (const id of teamIds) {
     if (!id) continue;
-    const roster = await getRoster(ctx.db, id);
-    for (const r of roster) if (r.role === 'captain' || r.role === 'manager') ids.push(r.player.userId);
+    const roster = await getRoster(context.db, id);
+    for (const row of roster) if (row.role === 'captain' || row.role === 'manager') ids.push(row.player.userId);
   }
   return [...new Set(ids)];
 }
 
 /** Public announcements after a validated result (best effort, never throws). */
-export async function announceProgress(ctx: AppContext, g: Guild, t: Tournament | null, report: ProgressReport): Promise<void> {
+export async function announceProgress(context: AppContext, guildSettings: Guild, tournament: Tournament | null, report: ProgressReport): Promise<void> {
   try {
-    const names = await teamNames(ctx.db, [report.match.team1Id, report.match.team2Id, ...report.readyMatches.flatMap((m) => [m.team1Id, m.team2Id]), ...(report.newRound?.matches ?? []).flatMap((m) => [m.team1Id, m.team2Id]), report.completed?.winnerId, report.completed?.runnerUpId]);
-    const title = t ? `🏆 ${t.name}` : '⚔️ Résultat';
+    const names = await teamNames(context.db, [report.match.team1Id, report.match.team2Id, ...report.readyMatches.flatMap((match) => [match.team1Id, match.team2Id]), ...(report.newRound?.matches ?? []).flatMap((match) => [match.team1Id, match.team2Id]), report.completed?.winnerId, report.completed?.runnerUpId]);
+    const title = tournament ? `🏆 ${tournament.name}` : '⚔️ Résultat';
     const lines = [`✅ ${matchLine(report.match, names).replace(/^✅ /, '')}`];
-    const toPlay: Match[] = [...report.readyMatches, ...(report.newRound?.matches ?? [])].filter((m, i, a) => a.findIndex((x) => x.id === m.id) === i && m.status === 'ready');
-    const mentions = await captainsMention(ctx, toPlay.flatMap((m) => [m.team1Id, m.team2Id]));
+    const toPlay: Match[] = [...report.readyMatches, ...(report.newRound?.matches ?? [])].filter((match, index, all) => all.findIndex((other) => other.id === match.id) === index && match.status === 'ready');
+    const mentions = await captainsMention(context, toPlay.flatMap((match) => [match.team1Id, match.team2Id]));
     if (report.newRound) lines.push('', report.newRound.stage === 'swiss' ? `🔀 **Ronde ${report.newRound.round} générée !**` : '🏟️ **Les playoffs commencent !**');
-    if (toPlay.length) lines.push('', '**Matchs prêts :**', ...toPlay.map((m) => matchLine(m, names)), '', 'Capitaines : déclarez le score avec `/tournament result`.');
+    if (toPlay.length) lines.push('', '**Matchs prêts :**', ...toPlay.map((match) => matchLine(match, names)), '', 'Capitaines : déclarez le score avec `/tournament result`.');
     const embeds = [brandEmbed().setTitle(title).setDescription(truncate(lines.join('\n'), 4000))];
     if (report.completed) {
-      const w = names.get(report.completed.winnerId);
-      const r = report.completed.runnerUpId ? names.get(report.completed.runnerUpId) : undefined;
+      const champion = names.get(report.completed.winnerId);
+      const runnerUp = report.completed.runnerUpId ? names.get(report.completed.runnerUpId) : undefined;
       embeds.push(
         brandEmbed(EMBED_COLORS.gold)
-          .setTitle(`👑 ${w?.name ?? 'Champion'} remporte ${t?.name ?? 'le tournoi'} !`)
+          .setTitle(`👑 ${champion?.name ?? 'Champion'} remporte ${tournament?.name ?? 'le tournoi'} !`)
           .setDescription(
-            `🥇 **${w?.name ?? '?'}**${r ? `\n🥈 ${r.name}` : ''}\n\n🏆 **${t?.name ?? 'Ce tournoi'}** rejoint le palmarès de **${w?.name ?? 'l’équipe'}**. Les badges ont été attribués automatiquement.`,
+            `🥇 **${champion?.name ?? '?'}**${runnerUp ? `\n🥈 ${runnerUp.name}` : ''}\n\n🏆 **${tournament?.name ?? 'Ce tournoi'}** rejoint le palmarès de **${champion?.name ?? 'l’équipe'}**. Les badges ont été attribués automatiquement.`,
           ),
       );
     }
     const files: AttachmentBuilder[] = [];
     if (report.completed) {
       // Final bracket with the champion's crown.
-      const finalImage = await buildBracketPreview(ctx, report.completed.tournament).catch(() => null);
+      const finalImage = await buildBracketPreview(context, report.completed.tournament).catch(() => null);
       if (finalImage) {
         files.push(finalImage);
         embeds[embeds.length - 1]!.setImage('attachment://bracket.png');
       }
     }
-    await announce(ctx, g, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, allowedMentions: { users: mentions } });
+    await announce(context, guildSettings, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, allowedMentions: { users: mentions } });
     // Every validated result: refresh the public card and the tournament's CSV/JSON files.
-    if (t) await (await import('../tournamentSync.js')).tournamentChanged(ctx, g.id, t.id);
-  } catch (e) {
-    ctx.logger.warn({ err: e }, 'progress announcement failed');
+    if (tournament) await (await import('../tournamentSync.js')).tournamentChanged(context, guildSettings.id, tournament.id);
+  } catch (error) {
+    context.logger.warn({ err: error }, 'progress announcement failed');
   }
 }
 
 /** Remembers `message` as the tournament's public card (the one kept up to date). */
-export async function trackInfoMessage(ctx: AppContext, t: Tournament, message: { channelId: string; id: string }): Promise<void> {
-  await setInfoMessage(ctx.db, t.id, { channelId: message.channelId, messageId: message.id }).catch((e: unknown) => ctx.logger.warn({ err: e }, 'could not track info message'));
+export async function trackInfoMessage(context: AppContext, tournament: Tournament, message: { channelId: string; id: string }): Promise<void> {
+  await setInfoMessage(context.db, tournament.id, { channelId: message.channelId, messageId: message.id }).catch((error: unknown) => context.logger.warn({ err: error }, 'could not track info message'));
 }
 
 /**
  * Re-renders the tournament's public card (team count, status, buttons) after a change.
  * Best effort: a deleted message or a missing permission is ignored.
  */
-export async function refreshTournamentInfo(ctx: AppContext, tournamentId: string): Promise<void> {
+export async function refreshTournamentInfo(context: AppContext, tournamentId: string): Promise<void> {
   try {
-    const [t] = await ctx.db.select().from(tournaments).where(eq(tournaments.id, tournamentId));
-    const ref = t ? infoMessageOf(t) : null;
-    if (!t || !ref) return;
-    const channel = await ctx.client.channels.fetch(ref.channelId).catch(() => null);
+    const [tournament] = await context.db.select().from(tournaments).where(eq(tournaments.id, tournamentId));
+    const infoMessage = tournament ? infoMessageOf(tournament) : null;
+    if (!tournament || !infoMessage) return;
+    const channel = await context.client.channels.fetch(infoMessage.channelId).catch(() => null);
     if (!channel || !channel.isTextBased()) return;
-    const info = await buildTournamentInfo(ctx, t);
-    await channel.messages.edit(ref.messageId, { ...info, components: [tournamentButtons(t)], attachments: [] });
-  } catch (e) {
-    ctx.logger.debug({ err: e, tournamentId }, 'tournament card refresh skipped');
+    const info = await buildTournamentInfo(context, tournament);
+    await channel.messages.edit(infoMessage.messageId, { ...info, components: [tournamentButtons(tournament)], attachments: [] });
+  } catch (error) {
+    context.logger.debug({ err: error, tournamentId }, 'tournament card refresh skipped');
   }
 }
 
@@ -221,49 +221,49 @@ export async function refreshTournamentInfo(ctx: AppContext, tournamentId: strin
  * Bracket image with the tournament's style. Before the start, a preview is drawn from the
  * registered teams (or placeholders) laid out as a single-elimination bracket.
  */
-export async function buildBracketPreview(ctx: AppContext, t: Tournament): Promise<AttachmentBuilder | null> {
-  const real = await listMatches(ctx.db, t.id);
-  const hasElim = real.some((m) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(m.stage));
+export async function buildBracketPreview(context: AppContext, tournament: Tournament): Promise<AttachmentBuilder | null> {
+  const real = await listMatches(context.db, tournament.id);
+  const hasElimination = real.some((match) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(match.stage));
   // League formats (round robin, swiss, groups) have no tree once started: nothing to draw.
-  if (!hasElim && real.length > 0) return null;
-  let ms: Match[] = real;
+  if (!hasElimination && real.length > 0) return null;
+  let tournamentMatches: Match[] = real;
   let teamList: Team[] = [];
   const nameMap = new Map<string, string>();
-  if (hasElim) {
-    teamList = [...(await teamNames(ctx.db, real.flatMap((m) => [m.team1Id, m.team2Id]))).values()];
+  if (hasElimination) {
+    teamList = [...(await teamNames(context.db, real.flatMap((match) => [match.team1Id, match.team2Id]))).values()];
     for (const team of teamList) nameMap.set(team.id, team.name);
   } else {
-    const entries = await listEntries(ctx.db, t.id, ['approved', 'pending']);
-    teamList = entries.map((e) => e.team);
-    const ids = entries.map((e) => e.teamId);
-    for (const e of entries) nameMap.set(e.teamId, e.team.name);
+    const entries = await listEntries(context.db, tournament.id, ['approved', 'pending']);
+    teamList = entries.map((entry) => entry.team);
+    const ids = entries.map((entry) => entry.teamId);
+    for (const entry of entries) nameMap.set(entry.teamId, entry.team.name);
     const sample = ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'FOXTROT', 'GOLF', 'HOTEL'];
-    while (ids.length < Math.min(8, Math.max(4, t.maxTeams))) {
+    while (ids.length < Math.min(8, Math.max(4, tournament.maxTeams))) {
       const id = `00000000-0000-4000-8000-${String(ids.length).padStart(12, '0')}`;
       nameMap.set(id, `Équipe ${sample[ids.length] ?? ids.length + 1}`);
       ids.push(id);
     }
     const planned = sortPlanned(planSingleElimination(ids));
-    const keyToId = new Map(planned.map((p, i) => [p.key, `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`]));
-    ms = planned.map((p, i) => ({
-      id: keyToId.get(p.key)!,
-      number: i + 1,
-      stage: p.stage,
-      round: p.round,
-      position: p.position,
+    const keyToId = new Map(planned.map((plannedMatch, index) => [plannedMatch.key, `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`]));
+    tournamentMatches = planned.map((plannedMatch, index) => ({
+      id: keyToId.get(plannedMatch.key)!,
+      number: index + 1,
+      stage: plannedMatch.stage,
+      round: plannedMatch.round,
+      position: plannedMatch.position,
       groupIndex: null,
-      bestOf: t.bestOf,
-      team1Id: p.team1,
-      team2Id: p.team2,
+      bestOf: tournament.bestOf,
+      team1Id: plannedMatch.team1,
+      team2Id: plannedMatch.team2,
       score1: null,
       score2: null,
       winnerId: null,
       forfeit: false,
-      status: p.team1 && p.team2 ? 'ready' : 'pending',
-      nextMatchId: p.next ? keyToId.get(p.next.key)! : null,
-      nextSlot: p.next?.slot ?? null,
+      status: plannedMatch.team1 && plannedMatch.team2 ? 'ready' : 'pending',
+      nextMatchId: plannedMatch.next ? keyToId.get(plannedMatch.next.key)! : null,
+      nextSlot: plannedMatch.next?.slot ?? null,
     })) as unknown as Match[];
   }
-  const style = await bracketStyleFor(ctx, t, teamList);
-  return pngAttachment(renderBracketImage(hasElim ? t.name : `${t.name} · aperçu`, ms, nameMap, style), 'bracket');
+  const style = await bracketStyleFor(context, tournament, teamList);
+  return pngAttachment(renderBracketImage(hasElimination ? tournament.name : `${tournament.name} · aperçu`, tournamentMatches, nameMap, style), 'bracket');
 }

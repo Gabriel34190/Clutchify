@@ -22,11 +22,11 @@ import {
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => 'bytea',
-  fromDriver: (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v)),
+  fromDriver: (value) => (Buffer.isBuffer(value) ? value : Buffer.from(value)),
 });
 
-const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
-const createdAt = () => ts('created_at').notNull().defaultNow();
+const timestampColumn = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const createdAt = () => timestampColumn('created_at').notNull().defaultNow();
 
 // ─── Enums ─────────────────────────────────────────────────────────────────
 export const memberRoleEnum = pgEnum('member_role', ['captain', 'player', 'substitute', 'coach', 'manager', 'staff']);
@@ -77,9 +77,9 @@ export const guilds = pgTable('guilds', {
   memberTeamCreation: boolean('member_team_creation').notNull().default(true),
   setupCompleted: boolean('setup_completed').notNull().default(false),
   /** Set when the bot leaves the server; data is purged after the retention period. */
-  leftAt: ts('left_at'),
+  leftAt: timestampColumn('left_at'),
   createdAt: createdAt(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedAt: timestampColumn('updated_at').notNull().defaultNow(),
 });
 
 // ─── Media (uploaded logos, banners, photos) ───────────────────────────────
@@ -99,7 +99,7 @@ export const media = pgTable(
     uploadedBy: text('uploaded_by'),
     createdAt: createdAt(),
   },
-  (t) => [index('media_guild_idx').on(t.guildId)],
+  (table) => [index('media_guild_idx').on(table.guildId)],
 );
 
 // ─── Players ───────────────────────────────────────────────────────────────
@@ -122,9 +122,9 @@ export const players = pgTable(
     bio: text('bio'),
     avatarMediaId: uuid('avatar_media_id').references(() => media.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedAt: timestampColumn('updated_at').notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('players_guild_user_uq').on(t.guildId, t.userId)],
+  (table) => [uniqueIndex('players_guild_user_uq').on(table.guildId, table.userId)],
 );
 
 // ─── Teams ─────────────────────────────────────────────────────────────────
@@ -145,15 +145,15 @@ export const teams = pgTable(
     bannerMediaId: uuid('banner_media_id').references(() => media.id, { onDelete: 'set null' }),
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedAt: timestampColumn('updated_at').notNull().defaultNow(),
     /** Soft delete: results and history stay consistent. */
-    deletedAt: ts('deleted_at'),
+    deletedAt: timestampColumn('deleted_at'),
   },
-  (t) => [
+  (table) => [
     uniqueIndex('teams_guild_name_uq')
-      .on(t.guildId, sql`lower(${t.name})`)
-      .where(sql`${t.deletedAt} is null`),
-    index('teams_guild_idx').on(t.guildId),
+      .on(table.guildId, sql`lower(${table.name})`)
+      .where(sql`${table.deletedAt} is null`),
+    index('teams_guild_idx').on(table.guildId),
   ],
 );
 
@@ -171,23 +171,23 @@ export const teamMembers = pgTable(
       .notNull()
       .references(() => players.id, { onDelete: 'cascade' }),
     role: memberRoleEnum('role').notNull(),
-    joinedAt: ts('joined_at').notNull().defaultNow(),
-    leftAt: ts('left_at'),
+    joinedAt: timestampColumn('joined_at').notNull().defaultNow(),
+    leftAt: timestampColumn('left_at'),
   },
-  (t) => [
+  (table) => [
     // A player is in the active roster (captain/player/substitute) of at most one team per server.
     uniqueIndex('team_members_one_roster_uq')
-      .on(t.guildId, t.playerId)
-      .where(sql`${t.leftAt} is null and ${t.role} in ('captain','player','substitute')`),
+      .on(table.guildId, table.playerId)
+      .where(sql`${table.leftAt} is null and ${table.role} in ('captain','player','substitute')`),
     // At most one active membership per (team, player).
     uniqueIndex('team_members_team_player_uq')
-      .on(t.teamId, t.playerId)
-      .where(sql`${t.leftAt} is null`),
+      .on(table.teamId, table.playerId)
+      .where(sql`${table.leftAt} is null`),
     // At most one active captain per team.
     uniqueIndex('team_members_one_captain_uq')
-      .on(t.teamId)
-      .where(sql`${t.leftAt} is null and ${t.role} = 'captain'`),
-    index('team_members_team_idx').on(t.teamId),
+      .on(table.teamId)
+      .where(sql`${table.leftAt} is null and ${table.role} = 'captain'`),
+    index('team_members_team_idx').on(table.teamId),
   ],
 );
 
@@ -206,7 +206,7 @@ export const transfers = pgTable(
     actorId: text('actor_id').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index('transfers_player_idx').on(t.playerId)],
+  (table) => [index('transfers_player_idx').on(table.playerId)],
 );
 
 // ─── Tournaments ───────────────────────────────────────────────────────────
@@ -230,7 +230,7 @@ export const tournaments = pgTable(
     swissRounds: integer('swiss_rounds'),
     groupCount: integer('group_count'),
     advancePerGroup: integer('advance_per_group'),
-    startsAt: ts('starts_at'),
+    startsAt: timestampColumn('starts_at'),
     logoMediaId: uuid('logo_media_id').references(() => media.id, { onDelete: 'set null' }),
     bannerMediaId: uuid('banner_media_id').references(() => media.id, { onDelete: 'set null' }),
     /** Bracket image style: preset theme, optional custom accent, neon glow, background picture. */
@@ -244,10 +244,10 @@ export const tournaments = pgTable(
     state: jsonb('state').$type<Record<string, unknown>>().notNull().default({}),
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
-    startedAt: ts('started_at'),
-    completedAt: ts('completed_at'),
+    startedAt: timestampColumn('started_at'),
+    completedAt: timestampColumn('completed_at'),
   },
-  (t) => [index('tournaments_guild_idx').on(t.guildId)],
+  (table) => [index('tournaments_guild_idx').on(table.guildId)],
 );
 
 export const tournamentEntries = pgTable(
@@ -270,7 +270,7 @@ export const tournamentEntries = pgTable(
     createdAt: createdAt(),
   },
   // Double-registration protection at database level.
-  (t) => [uniqueIndex('entries_tournament_team_uq').on(t.tournamentId, t.teamId)],
+  (table) => [uniqueIndex('entries_tournament_team_uq').on(table.tournamentId, table.teamId)],
 );
 
 // ─── Matches (tournament or standalone scrims/friendlies) ──────────────────
@@ -307,18 +307,18 @@ export const matches = pgTable(
     reportedByTeamId: uuid('reported_by_team_id'),
     reportedScore1: integer('reported_score1'),
     reportedScore2: integer('reported_score2'),
-    reportedAt: ts('reported_at'),
+    reportedAt: timestampColumn('reported_at'),
     validatedBy: text('validated_by'),
     mvpPlayerId: uuid('mvp_player_id').references(() => players.id, { onDelete: 'set null' }),
-    scheduledAt: ts('scheduled_at'),
-    completedAt: ts('completed_at'),
+    scheduledAt: timestampColumn('scheduled_at'),
+    completedAt: timestampColumn('completed_at'),
     createdAt: createdAt(),
   },
-  (t) => [
-    index('matches_guild_idx').on(t.guildId),
-    index('matches_tournament_idx').on(t.tournamentId),
-    index('matches_team1_idx').on(t.team1Id),
-    index('matches_team2_idx').on(t.team2Id),
+  (table) => [
+    index('matches_guild_idx').on(table.guildId),
+    index('matches_tournament_idx').on(table.tournamentId),
+    index('matches_team1_idx').on(table.team1Id),
+    index('matches_team2_idx').on(table.team2Id),
   ],
 );
 
@@ -342,9 +342,9 @@ export const matchParticipants = pgTable(
     wasCaptain: boolean('was_captain').notNull().default(false),
     won: boolean('won').notNull(),
   },
-  (t) => [
-    uniqueIndex('participants_match_player_uq').on(t.matchId, t.playerId),
-    index('participants_player_idx').on(t.playerId),
+  (table) => [
+    uniqueIndex('participants_match_player_uq').on(table.matchId, table.playerId),
+    index('participants_player_idx').on(table.playerId),
   ],
 );
 
@@ -360,12 +360,12 @@ export const events = pgTable(
     name: text('name').notNull(),
     description: text('description'),
     imageMediaId: uuid('image_media_id').references(() => media.id, { onDelete: 'set null' }),
-    startsAt: ts('starts_at').notNull(),
-    endsAt: ts('ends_at').notNull(),
+    startsAt: timestampColumn('starts_at').notNull(),
+    endsAt: timestampColumn('ends_at').notNull(),
     capacity: integer('capacity'),
     status: eventStatusEnum('status').notNull().default('scheduled'),
     reminderMinutes: integer('reminder_minutes').notNull().default(60),
-    reminderSentAt: ts('reminder_sent_at'),
+    reminderSentAt: timestampColumn('reminder_sent_at'),
     channelId: text('channel_id'),
     messageId: text('message_id'),
     discordEventId: text('discord_event_id'),
@@ -373,7 +373,7 @@ export const events = pgTable(
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index('events_guild_idx').on(t.guildId), index('events_starts_idx').on(t.startsAt)],
+  (table) => [index('events_guild_idx').on(table.guildId), index('events_starts_idx').on(table.startsAt)],
 );
 
 export const eventRegistrations = pgTable(
@@ -389,7 +389,7 @@ export const eventRegistrations = pgTable(
     userId: text('user_id').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('event_reg_uq').on(t.eventId, t.userId)],
+  (table) => [uniqueIndex('event_reg_uq').on(table.eventId, table.userId)],
 );
 
 // ─── Awards / achievements ─────────────────────────────────────────────────
@@ -413,10 +413,10 @@ export const awards = pgTable(
     dedupeKey: text('dedupe_key'),
     createdAt: createdAt(),
   },
-  (t) => [
-    uniqueIndex('awards_dedupe_uq').on(t.guildId, t.dedupeKey),
-    index('awards_player_idx').on(t.playerId),
-    index('awards_team_idx').on(t.teamId),
+  (table) => [
+    uniqueIndex('awards_dedupe_uq').on(table.guildId, table.dedupeKey),
+    index('awards_player_idx').on(table.playerId),
+    index('awards_team_idx').on(table.teamId),
   ],
 );
 
@@ -437,13 +437,13 @@ export const mvpPolls = pgTable(
     channelId: text('channel_id'),
     messageId: text('message_id'),
     status: text('status').$type<'open' | 'closed'>().notNull().default('open'),
-    closesAt: ts('closes_at').notNull(),
+    closesAt: timestampColumn('closes_at').notNull(),
     winnerPlayerId: uuid('winner_player_id').references(() => players.id, { onDelete: 'set null' }),
     createdBy: text('created_by').notNull(),
     createdAt: createdAt(),
-    closedAt: ts('closed_at'),
+    closedAt: timestampColumn('closed_at'),
   },
-  (t) => [index('mvp_polls_guild_idx').on(t.guildId), index('mvp_polls_due_idx').on(t.status, t.closesAt)],
+  (table) => [index('mvp_polls_guild_idx').on(table.guildId), index('mvp_polls_due_idx').on(table.status, table.closesAt)],
 );
 
 export const mvpVotes = pgTable(
@@ -462,7 +462,7 @@ export const mvpVotes = pgTable(
       .references(() => players.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('mvp_votes_one_per_voter_uq').on(t.pollId, t.voterId)],
+  (table) => [uniqueIndex('mvp_votes_one_per_voter_uq').on(table.pollId, table.voterId)],
 );
 
 // ─── Audit log ─────────────────────────────────────────────────────────────
@@ -480,9 +480,9 @@ export const auditLogs = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt(),
   },
-  (t) => [
-    index('audit_guild_created_idx').on(t.guildId, t.createdAt),
-    index('audit_target_idx').on(t.targetType, t.targetId),
+  (table) => [
+    index('audit_guild_created_idx').on(table.guildId, table.createdAt),
+    index('audit_target_idx').on(table.targetType, table.targetId),
   ],
 );
 

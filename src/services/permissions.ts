@@ -33,12 +33,12 @@ export interface ActorSource {
 }
 
 export function resolveLevel(
-  src: ActorSource,
-  cfg: { botOwnerIds: readonly string[]; organizerRoleId: string | null | undefined },
+  source: ActorSource,
+  settings: { botOwnerIds: readonly string[]; organizerRoleId: string | null | undefined },
 ): Level {
-  if (cfg.botOwnerIds.includes(src.userId)) return Level.BOT_ADMIN;
-  if (src.hasAdminPermission) return Level.GUILD_ADMIN;
-  if (cfg.organizerRoleId && src.roleIds.includes(cfg.organizerRoleId)) return Level.ORGANIZER;
+  if (settings.botOwnerIds.includes(source.userId)) return Level.BOT_ADMIN;
+  if (source.hasAdminPermission) return Level.GUILD_ADMIN;
+  if (settings.organizerRoleId && source.roleIds.includes(settings.organizerRoleId)) return Level.ORGANIZER;
   return Level.MEMBER;
 }
 

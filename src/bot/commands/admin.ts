@@ -16,38 +16,38 @@ const data = new SlashCommandBuilder()
   .setDescription('Administration Clutchify')
   .setContexts(InteractionContextType.Guild)
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('audit')
       .setDescription('Journal des dernières actions')
-      .addIntegerOption((o) => o.setName('limit').setDescription('Nombre d’entrées (max 50)').setMinValue(1).setMaxValue(50))
-      .addUserOption((o) => o.setName('user').setDescription('Filtrer par auteur')),
+      .addIntegerOption((option) => option.setName('limit').setDescription('Nombre d’entrées (max 50)').setMinValue(1).setMaxValue(50))
+      .addUserOption((option) => option.setName('user').setDescription('Filtrer par auteur')),
   )
-  .addSubcommand((s) => s.setName('export').setDescription('Télécharger toutes les données du serveur en JSON'))
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) => subcommand.setName('export').setDescription('Télécharger toutes les données du serveur en JSON'))
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('import')
       .setDescription('Importer des joueurs ou un historique de matchs (CSV ou JSON)')
-      .addStringOption((o) =>
-        o.setName('type').setDescription('Contenu du fichier').setRequired(true).addChoices({ name: 'Joueurs (profils + équipes)', value: 'players' }, { name: 'Historique de matchs', value: 'matches' }),
+      .addStringOption((option) =>
+        option.setName('type').setDescription('Contenu du fichier').setRequired(true).addChoices({ name: 'Joueurs (profils + équipes)', value: 'players' }, { name: 'Historique de matchs', value: 'matches' }),
       )
-      .addAttachmentOption((o) => o.setName('file').setDescription('Fichier .csv ou .json').setRequired(true)),
+      .addAttachmentOption((option) => option.setName('file').setDescription('Fichier .csv ou .json').setRequired(true)),
   )
-  .addSubcommand((s) =>
-    s
+  .addSubcommand((subcommand) =>
+    subcommand
       .setName('template')
       .setDescription('Modèle CSV à remplir pour l’import')
-      .addStringOption((o) =>
-        o.setName('type').setDescription('Modèle').setRequired(true).addChoices({ name: 'Joueurs', value: 'players' }, { name: 'Historique de matchs', value: 'matches' }),
+      .addStringOption((option) =>
+        option.setName('type').setDescription('Modèle').setRequired(true).addChoices({ name: 'Joueurs', value: 'players' }, { name: 'Historique de matchs', value: 'matches' }),
       ),
   );
 
-async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise<void> {
-  const { actor } = await actorFrom(ctx, i);
-  const sub = i.options.getSubcommand();
-  if (sub === 'template') {
-    const type = i.options.getString('type', true) as 'players' | 'matches';
-    await reply(i, {
+async function execute(context: AppContext, interaction: ChatInputCommandInteraction): Promise<void> {
+  const { actor } = await actorFrom(context, interaction);
+  const subcommandName = interaction.options.getSubcommand();
+  if (subcommandName === 'template') {
+    const type = interaction.options.getString('type', true) as 'players' | 'matches';
+    await reply(interaction, {
       embeds: [
         infoEmbed(
           '📄 Modèle d’import',
@@ -60,14 +60,14 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
     });
     return;
   }
-  if (sub === 'import') {
+  if (subcommandName === 'import') {
     assertLevel(actor, Level.ORGANIZER, 'L’import est réservé aux organisateurs.');
-    const type = i.options.getString('type', true) as 'players' | 'matches';
-    const att = i.options.getAttachment('file', true);
-    const rows = readRows(await readAttachmentText(att), att.name);
-    const report = type === 'players' ? await importPlayers(ctx.db, actor, rows) : await importMatches(ctx.db, actor, rows);
-    const errors = report.errors.slice(0, 15).map((e) => `Ligne ${e.line} : ${e.message}`);
-    await reply(i, {
+    const type = interaction.options.getString('type', true) as 'players' | 'matches';
+    const attachment = interaction.options.getAttachment('file', true);
+    const rows = readRows(await readAttachmentText(attachment), attachment.name);
+    const report = type === 'players' ? await importPlayers(context.db, actor, rows) : await importMatches(context.db, actor, rows);
+    const errors = report.errors.slice(0, 15).map((error) => `Ligne ${error.line} : ${error.message}`);
+    await reply(interaction, {
       embeds: [
         (report.errors.length ? infoEmbed : successEmbed)(
           `📂 Import ${type === 'players' ? 'des joueurs' : 'de l’historique'}`,
@@ -86,22 +86,22 @@ async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise
     });
     return;
   }
-  if (sub === 'export') {
+  if (subcommandName === 'export') {
     assertLevel(actor, Level.GUILD_ADMIN, 'L’export est réservé aux administrateurs du serveur.');
-    const dump = await exportGuildData(ctx.db, actor.guildId);
+    const dump = await exportGuildData(context.db, actor.guildId);
     const file = new AttachmentBuilder(Buffer.from(JSON.stringify(dump, null, 2), 'utf8'), { name: `clutchify-${actor.guildId}-${new Date().toISOString().slice(0, 10)}.json` });
-    await reply(i, {
+    await reply(interaction, {
       embeds: [infoEmbed('📦 Export JSON', `${dump.teams.length} équipe(s) · ${dump.players.length} joueur(s) · ${dump.tournaments.length} tournoi(s) · ${dump.matches.length} match(s).\nCe fichier contient des identifiants Discord : garde-le privé.`)],
       files: [file],
     });
     return;
   }
   assertLevel(actor, Level.GUILD_ADMIN, 'Le journal est réservé aux administrateurs du serveur.');
-  const user = i.options.getUser('user');
-  let logs = await listAudit(ctx.db, actor.guildId, { limit: user ? 100 : (i.options.getInteger('limit') ?? 20) });
-  if (user) logs = logs.filter((l) => l.actorId === user.id).slice(0, i.options.getInteger('limit') ?? 20);
-  const lines = logs.map((l) => `${discordTime(l.createdAt, 'f')} · ${l.actorId ? `<@${l.actorId}>` : '_système_'} · \`${l.action}\`${l.targetType ? ` (${l.targetType})` : ''}`);
-  await reply(i, { embeds: [infoEmbed('🗂️ Journal d’administration', truncate(lines.join('\n') || '_Aucune entrée._', 4000))], allowedMentions: { parse: [] } });
+  const user = interaction.options.getUser('user');
+  let logs = await listAudit(context.db, actor.guildId, { limit: user ? 100 : (interaction.options.getInteger('limit') ?? 20) });
+  if (user) logs = logs.filter((log) => log.actorId === user.id).slice(0, interaction.options.getInteger('limit') ?? 20);
+  const lines = logs.map((log) => `${discordTime(log.createdAt, 'f')} · ${log.actorId ? `<@${log.actorId}>` : '_système_'} · \`${log.action}\`${log.targetType ? ` (${log.targetType})` : ''}`);
+  await reply(interaction, { embeds: [infoEmbed('🗂️ Journal d’administration', truncate(lines.join('\n') || '_Aucune entrée._', 4000))], allowedMentions: { parse: [] } });
 }
 
 export const adminCommand: SlashCommand = { data, defer: () => 'ephemeral', execute };
