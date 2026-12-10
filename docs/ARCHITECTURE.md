@@ -115,3 +115,30 @@ Aucune statistique n’est saisie ni estimée : tout est agrégé en SQL à part
 
 - Une seule instance du bot (pas de sharding). Discord impose le sharding au-delà de 2 500 serveurs : il faudra alors utiliser le `ShardingManager` de discord.js et déplacer l’anti-spam en mémoire vers Redis. Les tâches planifiées sont déjà idempotentes et sûres en multi-instances.
 - L’API est en lecture seule ; un dashboard d’écriture nécessitera une authentification OAuth2 Discord par utilisateur (les services et leurs contrôles de permissions sont prêts à être réutilisés).
+
+## Statistiques de jeux (modules indépendants)
+
+```
+src/core/                     commun à tous les jeux
+├── http/httpClient.ts        fetch + délai max, 1 relance (réseau, 5xx, 429 court), erreurs typées
+├── http/rateLimiter.ts       limite d'appels sortants par fournisseur (plusieurs fenêtres)
+├── cache/ttlCache.ts         cache mémoire borné avec durée de vie, fusion des appels simultanés
+└── games/
+    ├── types.ts              contrat GameModuleDefinition + format normalisé PlayerStats
+    ├── registry.ts           charge chaque module isolément (un module en panne n'arrête rien)
+    ├── config.ts             aides zod pour la configuration propre à chaque jeu
+    ├── errors.ts             erreurs communes + traduction des pannes HTTP en messages clairs
+    └── statsEmbed.ts         un seul gabarit d'embed pour tous les jeux
+src/games/
+├── index.ts                  liste des modules (une ligne par jeu)
+└── <jeu>/                    config.ts, api/, services/, commands/, errors.ts, index.ts
+```
+
+Règles :
+
+- Un module de jeu n'importe **jamais** un autre module de jeu. Il n'utilise que `src/core` et les utilitaires du bot (`bot/types`, `bot/ui`).
+- Chaque module lit **ses propres** variables d'environnement (`<JEU>_ENABLED`, clés d'API) dans son `config.ts`. Sans clé, il est désactivé et sa commande n'est pas enregistrée ; le reste du bot démarre normalement.
+- Une panne d'API (délai dépassé, 5xx, limite atteinte, clé refusée) devient un message « Service indisponible » pour cette commande uniquement, et un log étiqueté `game: <id>`.
+- Les clés circulent uniquement dans les en-têtes HTTP (jamais dans les URL journalisées) et sont masquées dans les logs.
+- Seules les valeurs réellement renvoyées par l'API sont affichées. Une source non officielle est signalée comme telle dans l'embed.
+- Après avoir activé ou désactivé un jeu, relancer `npm run commands:deploy`.

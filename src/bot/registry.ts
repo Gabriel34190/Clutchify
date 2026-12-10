@@ -10,8 +10,13 @@ import { privacyCommand, privacyComponents } from './commands/privacy.js';
 import { setupCommand, setupComponents } from './commands/setup.js';
 import { teamCommand, teamComponents } from './commands/team.js';
 import { liveComponents, matchReportComponents, mvpComponents, tournamentCommand, tournamentComponents } from './commands/tournament.js';
+import { loadGameModules } from '../core/games/registry.js';
+import { GAME_MODULES } from '../games/index.js';
 import type { ComponentHandler, SlashCommand } from './types.js';
 import { cardComponents } from './views/cardShare.js';
+
+/** Game stats modules (src/games): only the enabled ones register commands. */
+export const GAMES = loadGameModules(GAME_MODULES);
 
 export const COMMANDS: SlashCommand[] = [
   helpCommand,
@@ -26,6 +31,7 @@ export const COMMANDS: SlashCommand[] = [
   achievementsCommand,
   privacyCommand,
   adminCommand,
+  ...GAMES.commands,
 ];
 
 export const COMPONENTS: ComponentHandler[] = [
@@ -40,4 +46,5 @@ export const COMPONENTS: ComponentHandler[] = [
   mvpComponents,
   eventComponents,
   privacyComponents,
+  ...GAMES.components,
 ];
