@@ -58,6 +58,7 @@ Par défaut, `DATABASE_URL=pglite:./data/pglite` utilise **PGlite**, un vrai mot
 | `/admin audit` | Journal d’administration |
 | `/admin export` | Export JSON de toutes les données du serveur |
 | `/admin import · template` | Import de joueurs ou d’un historique de matchs (CSV / JSON), modèles à remplir |
+| `/lol stats` | Rang, victoires et meilleurs champions League of Legends (API Riot ; module activé si `RIOT_API_KEY` est définie) |
 
 ## Scripts
 

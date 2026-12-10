@@ -1,8 +1,11 @@
 import type { GameModuleDefinition } from '../core/games/types.js';
+import { leagueOfLegends } from './league-of-legends/index.js';
 
 /**
  * The game modules Clutchify knows about. Adding a game = creating src/games/<game>/ and
  * adding one line here. Each module is enabled or disabled by its own environment variables
  * (see .env.example).
  */
-export const GAME_MODULES: GameModuleDefinition[] = [];
+export const GAME_MODULES: GameModuleDefinition[] = [
+  leagueOfLegends,
+];

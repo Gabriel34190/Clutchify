@@ -50,6 +50,12 @@ Le traitement des données est décrit dans la [Politique de confidentialité](P
 
 Le nom Clutchify, son logo, ses modèles de cartes et son code sont la propriété de l’Éditeur. Les noms de jeux vidéo cités appartiennent à leurs éditeurs respectifs ; Clutchify n’est affilié à aucun d’entre eux ni à Discord.
 
+### Données de jeux tierces
+
+Les commandes de statistiques de jeux (par exemple `/lol stats`) affichent des données publiques fournies par les éditeurs ou par des services tiers, au moment de la demande. Clutchify ne les modifie pas et n’en garantit ni l’exactitude ni la disponibilité.
+
+Clutchify isn’t endorsed by Riot Games and doesn’t reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
 ## 9. Responsabilité
 
 Le Service est fourni « en l’état ». Dans les limites permises par la loi, l’Éditeur ne saurait être tenu responsable des interruptions de service, des pertes de données (des sauvegardes régulières sont néanmoins effectuées), ni des décisions prises par les organisateurs d’un serveur sur la base des données du Service.
