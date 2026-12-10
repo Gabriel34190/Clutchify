@@ -61,6 +61,7 @@ Par défaut, `DATABASE_URL=pglite:./data/pglite` utilise **PGlite**, un vrai mot
 | `/lol stats` | Rang, victoires et meilleurs champions League of Legends (API Riot ; module activé si `RIOT_API_KEY` est définie) |
 | `/cs2 stats` | Niveau, Elo et statistiques FACEIT d’un joueur CS2 (API FACEIT ; `FACEIT_API_KEY`) |
 | `/valorant stats` | Rang, RR et meilleur rang VALORANT (API non officielle HenrikDev ; `HENRIKDEV_API_KEY`) |
+| `/fortnite stats` | Victoires, K/D et matchs Fortnite, stats publiques uniquement (API non officielle fortnite-api.com ; `FORTNITE_API_KEY`) |
 
 ## Scripts
 
