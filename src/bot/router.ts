@@ -83,7 +83,7 @@ export class InteractionRouter {
     }
     let embed;
     if (isAppError(e)) {
-      embed = errorEmbed(e.message, e.code === 'FORBIDDEN' ? 'Permission refusée' : e.code === 'NOT_FOUND' ? 'Introuvable' : 'Action impossible');
+      embed = errorEmbed(e.message, e.code === 'FORBIDDEN' ? 'Permission refusée' : e.code === 'NOT_FOUND' ? 'Introuvable' : e.code === 'GAME_UNAVAILABLE' ? 'Service indisponible' : 'Action impossible');
     } else {
       const ref = randomBytes(4).toString('hex');
       this.ctx.logger.error({ err: e, ref, guild: i.guildId, user: i.user.id, type: i.type }, 'interaction failed');
