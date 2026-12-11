@@ -8,13 +8,13 @@ export type PlayerQuery = { kind: 'steam'; steamId64: string } | { kind: 'nickna
  * would need the Steam API to resolve, so they are refused with a clear message.
  */
 export function parsePlayerQuery(input: string): PlayerQuery {
-  const v = input.trim();
-  const profile = /steamcommunity\.com\/profiles\/(\d{17})/i.exec(v);
+  const query = input.trim();
+  const profile = /steamcommunity\.com\/profiles\/(\d{17})/i.exec(query);
   if (profile) return { kind: 'steam', steamId64: profile[1]! };
-  if (/steamcommunity\.com\/id\//i.test(v)) {
+  if (/steamcommunity\.com\/id\//i.test(query)) {
     throw new UserError('Les liens Steam personnalisés (`/id/…`) ne sont pas pris en charge. Utilise le pseudo FACEIT ou le SteamID64 (17 chiffres).');
   }
-  if (/^7656\d{13}$/.test(v)) return { kind: 'steam', steamId64: v };
-  if (!/^[\w.\-]{2,32}$/u.test(v)) throw new UserError('Pseudo FACEIT invalide.');
-  return { kind: 'nickname', nickname: v };
+  if (/^7656\d{13}$/.test(query)) return { kind: 'steam', steamId64: query };
+  if (!/^[\w.\-]{2,32}$/u.test(query)) throw new UserError('Pseudo FACEIT invalide.');
+  return { kind: 'nickname', nickname: query };
 }

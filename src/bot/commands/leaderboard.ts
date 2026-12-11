@@ -22,30 +22,30 @@ const data = new SlashCommandBuilder()
   .setName('leaderboard')
   .setDescription('Classements du serveur (calculés à partir des résultats validés)')
   .setContexts(InteractionContextType.Guild)
-  .addStringOption((o) => o.setName('type').setDescription('Classement').setRequired(true).addChoices(...KINDS))
-  .addStringOption((o) => o.setName('sort').setDescription('Tri (joueurs, équipes, capitaines)').addChoices({ name: 'Victoires', value: 'wins' }, { name: 'Win rate (5 matchs min.)', value: 'winrate' }))
-  .addStringOption((o) => o.setName('game').setDescription('Filtrer par jeu').setAutocomplete(true))
-  .addStringOption((o) => o.setName('tournament').setDescription('Filtrer par tournoi').setAutocomplete(true))
-  .addStringOption((o) => o.setName('period').setDescription('Période').addChoices(...PERIOD_CHOICES));
+  .addStringOption((option) => option.setName('type').setDescription('Classement').setRequired(true).addChoices(...KINDS))
+  .addStringOption((option) => option.setName('sort').setDescription('Tri (joueurs, équipes, capitaines)').addChoices({ name: 'Victoires', value: 'wins' }, { name: 'Win rate (5 matchs min.)', value: 'winrate' }))
+  .addStringOption((option) => option.setName('game').setDescription('Filtrer par jeu').setAutocomplete(true))
+  .addStringOption((option) => option.setName('tournament').setDescription('Filtrer par tournoi').setAutocomplete(true))
+  .addStringOption((option) => option.setName('period').setDescription('Période').addChoices(...PERIOD_CHOICES));
 
-async function execute(ctx: AppContext, i: ChatInputCommandInteraction): Promise<void> {
-  const { actor } = await actorFrom(ctx, i);
-  const kind = i.options.getString('type', true) as LeaderboardKind;
-  const sort = (i.options.getString('sort') ?? 'wins') as 'wins' | 'winrate';
-  const game = i.options.getString('game') ?? undefined;
-  const tVal = i.options.getString('tournament');
-  const tournament = tVal ? await findTournament(ctx.db, actor.guildId, tVal) : undefined;
-  const period = (i.options.getString('period') ?? 'all') as Period;
-  const rows = await leaderboard(ctx.db, actor.guildId, kind, { sort, game, tournamentId: tournament?.id, since: periodStart(period), limit: 15 });
-  const title = KINDS.find((k) => k.value === kind)!.name;
-  const lines = rows.map((r, idx) => {
-    const who = r.userId ? `**${r.name}** <@${r.userId}>` : `**${r.name}**`;
-    if (kind === 'players' || kind === 'teams' || kind === 'captains') return `${rankLabel(idx)} ${who} — ${r.wins}V / ${r.played} · ${winRate(r.winRate ?? null)}`;
-    if (kind === 'mvp') return `${rankLabel(idx)} ${who} — ⭐ ${r.value} MVP`;
-    return `${rankLabel(idx)} ${who} — 🏆 ${r.value} titre(s)`;
+async function execute(context: AppContext, interaction: ChatInputCommandInteraction): Promise<void> {
+  const { actor } = await actorFrom(context, interaction);
+  const kind = interaction.options.getString('type', true) as LeaderboardKind;
+  const sort = (interaction.options.getString('sort') ?? 'wins') as 'wins' | 'winrate';
+  const game = interaction.options.getString('game') ?? undefined;
+  const tournamentInput = interaction.options.getString('tournament');
+  const tournament = tournamentInput ? await findTournament(context.db, actor.guildId, tournamentInput) : undefined;
+  const period = (interaction.options.getString('period') ?? 'all') as Period;
+  const rows = await leaderboard(context.db, actor.guildId, kind, { sort, game, tournamentId: tournament?.id, since: periodStart(period), limit: 15 });
+  const title = KINDS.find((choice) => choice.value === kind)!.name;
+  const lines = rows.map((row, index) => {
+    const who = row.userId ? `**${row.name}** <@${row.userId}>` : `**${row.name}**`;
+    if (kind === 'players' || kind === 'teams' || kind === 'captains') return `${rankLabel(index)} ${who} — ${row.wins}V / ${row.played} · ${winRate(row.winRate ?? null)}`;
+    if (kind === 'mvp') return `${rankLabel(index)} ${who} — ⭐ ${row.value} MVP`;
+    return `${rankLabel(index)} ${who} — 🏆 ${row.value} titre(s)`;
   });
-  const filters = [game && `🎮 ${game}`, tournament && `🏆 ${tournament.name}`, period !== 'all' && `📅 ${PERIOD_CHOICES.find((p) => p.value === period)?.name}`, ['players', 'teams', 'captains'].includes(kind) && (sort === 'winrate' ? 'Tri : win rate' : 'Tri : victoires')].filter(Boolean).join(' · ');
-  await reply(i, {
+  const filters = [game && `🎮 ${game}`, tournament && `🏆 ${tournament.name}`, period !== 'all' && `📅 ${PERIOD_CHOICES.find((choice) => choice.value === period)?.name}`, ['players', 'teams', 'captains'].includes(kind) && (sort === 'winrate' ? 'Tri : win rate' : 'Tri : victoires')].filter(Boolean).join(' · ');
+  await reply(interaction, {
     embeds: [brandEmbed().setTitle(`🏅 ${title}`).setDescription(`${filters ? `${filters}\n\n` : ''}${lines.join('\n') || '_Pas encore de résultats enregistrés pour ce classement._'}`)],
     allowedMentions: { parse: [] },
   });

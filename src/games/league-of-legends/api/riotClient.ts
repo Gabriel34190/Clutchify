@@ -16,21 +16,21 @@ export interface RiotClientOptions {
 export class RiotClient {
   private readonly hosts = new Map<string, HttpClient>();
 
-  constructor(private readonly opts: RiotClientOptions) {}
+  constructor(private readonly options: RiotClientOptions) {}
 
   private host(routing: string): HttpClient {
-    let c = this.hosts.get(routing);
-    if (!c) {
-      c = new HttpClient({
+    let client = this.hosts.get(routing);
+    if (!client) {
+      client = new HttpClient({
         provider: 'riot',
         baseUrl: `https://${routing}.api.riotgames.com`,
-        headers: { 'X-Riot-Token': this.opts.apiKey },
-        limiter: new ProviderRateLimiter(this.opts.rateLimits),
-        fetchImpl: this.opts.fetchImpl,
+        headers: { 'X-Riot-Token': this.options.apiKey },
+        limiter: new ProviderRateLimiter(this.options.rateLimits),
+        fetchImpl: this.options.fetchImpl,
       });
-      this.hosts.set(routing, c);
+      this.hosts.set(routing, client);
     }
-    return c;
+    return client;
   }
 
   getAccountByRiotId(platform: Platform, gameName: string, tagLine: string): Promise<RiotAccount> {

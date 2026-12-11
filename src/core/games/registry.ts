@@ -20,31 +20,31 @@ export interface LoadedGames {
  * throws during setup is skipped and logged: it never prevents the others (or the rest of
  * the bot) from starting.
  */
-export function loadGameModules(defs: GameModuleDefinition[], env: NodeJS.ProcessEnv = process.env): LoadedGames {
-  const out: LoadedGames = { commands: [], components: [], statuses: [] };
+export function loadGameModules(definitions: GameModuleDefinition[], env: NodeJS.ProcessEnv = process.env): LoadedGames {
+  const loaded: LoadedGames = { commands: [], components: [], statuses: [] };
   const seenCommands = new Set<string>();
 
-  for (const def of defs) {
-    const log = logger.child({ game: def.id });
+  for (const definition of definitions) {
+    const log = logger.child({ game: definition.id });
     try {
-      const setup = def.setup(env);
+      const setup = definition.setup(env);
       if (setup.status === 'disabled') {
         log.info({ reason: setup.reason }, 'module de jeu désactivé');
-        out.statuses.push({ id: def.id, name: def.name, enabled: false, reason: setup.reason });
+        loaded.statuses.push({ id: definition.id, name: definition.name, enabled: false, reason: setup.reason });
         continue;
       }
-      const names = setup.commands.map((c) => c.data.name);
-      const clash = names.find((n) => seenCommands.has(n));
+      const names = setup.commands.map((command) => command.data.name);
+      const clash = names.find((name) => seenCommands.has(name));
       if (clash) throw new Error(`commande /${clash} déjà déclarée par un autre module`);
-      names.forEach((n) => seenCommands.add(n));
-      out.commands.push(...setup.commands);
-      out.components.push(...(setup.components ?? []));
-      out.statuses.push({ id: def.id, name: def.name, enabled: true });
+      names.forEach((name) => seenCommands.add(name));
+      loaded.commands.push(...setup.commands);
+      loaded.components.push(...(setup.components ?? []));
+      loaded.statuses.push({ id: definition.id, name: definition.name, enabled: true });
       log.debug({ commands: names }, 'module de jeu chargé');
-    } catch (err) {
-      log.error({ err }, 'échec du chargement du module de jeu');
-      out.statuses.push({ id: def.id, name: def.name, enabled: false, reason: (err as Error).message });
+    } catch (error) {
+      log.error({ err: error }, 'échec du chargement du module de jeu');
+      loaded.statuses.push({ id: definition.id, name: definition.name, enabled: false, reason: (error as Error).message });
     }
   }
-  return out;
+  return loaded;
 }

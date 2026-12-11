@@ -14,8 +14,8 @@ function service(routes: Route[], calls: string[] = []) {
     const url = String(input);
     calls.push(url);
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer fk');
-    const r = routes.find(([re]) => re.test(url));
-    return new Response(JSON.stringify(r ? r[2] : { errors: [] }), { status: r ? r[1] : 404 });
+    const route = routes.find(([pattern]) => pattern.test(url));
+    return new Response(JSON.stringify(route ? route[2] : { errors: [] }), { status: route ? route[1] : 404 });
   }) as typeof fetch;
   return new Cs2StatsService(new FaceitClient({ apiKey: 'fk', rateLimits: [{ max: 100, windowMs: 1000 }], fetchImpl }), logger);
 }
@@ -48,17 +48,17 @@ describe('CS2 module', () => {
 
   it('shows level, Elo and only the lifetime stats actually returned', async () => {
     const calls: string[] = [];
-    const s = await service(
+    const stats = await service(
       [
         [/\/players\?nickname=Shooter$/, 200, PLAYER],
         [/\/players\/uuid-1\/stats\/cs2$/, 200, { player_id: 'uuid-1', game_id: 'cs2', lifetime: { Matches: '812', 'Win Rate %': '54', 'Average K/D Ratio': '1.21', 'Recent Results': ['1', '0', '1'], Unknown: 'x' } }],
       ],
       calls,
     ).getPlayerStats({ kind: 'nickname', nickname: 'Shooter' });
-    expect(s.rank).toEqual({ label: 'Niveau FACEIT 10', detail: expect.stringMatching(/^2\s?105 Elo$/) });
-    expect(s.player.profileUrl).toBe('https://www.faceit.com/fr/players/Shooter');
-    expect(s.sections[0]!.lines.map((l) => l.label)).toEqual(['Matchs', 'Taux de victoire', 'K/D moyen', 'Derniers matchs']);
-    expect(s.sections[0]!.lines.at(-1)!.value).toBe('🟩🟥🟩');
+    expect(stats.rank).toEqual({ label: 'Niveau FACEIT 10', detail: expect.stringMatching(/^2\s?105 Elo$/) });
+    expect(stats.player.profileUrl).toBe('https://www.faceit.com/fr/players/Shooter');
+    expect(stats.sections[0]!.lines.map((line) => line.label)).toEqual(['Matchs', 'Taux de victoire', 'K/D moyen', 'Derniers matchs']);
+    expect(stats.sections[0]!.lines.at(-1)!.value).toBe('🟩🟥🟩');
   });
 
   it('looks players up by SteamID64', async () => {

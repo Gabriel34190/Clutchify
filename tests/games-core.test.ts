@@ -22,8 +22,8 @@ describe('ProviderRateLimiter', () => {
       ],
       500,
       () => now,
-      async (ms) => {
-        now += ms;
+      async (delayMs) => {
+        now += delayMs;
       },
     );
     await lim.acquire();
@@ -42,25 +42,25 @@ describe('ProviderRateLimiter', () => {
 describe('TtlCache', () => {
   it('expires, evicts the oldest and merges concurrent loads', async () => {
     let now = 0;
-    const c = new TtlCache<number>(2, () => now);
-    c.set('a', 1, 100);
+    const cache = new TtlCache<number>(2, () => now);
+    cache.set('a', 1, 100);
     now = 100;
-    expect(c.get('a')).toBeUndefined();
-    c.set('a', 1, 1000);
-    c.set('b', 2, 1000);
-    c.set('c', 3, 1000);
-    expect(c.get('a')).toBeUndefined();
-    expect(c.size).toBe(2);
+    expect(cache.get('a')).toBeUndefined();
+    cache.set('a', 1, 1000);
+    cache.set('b', 2, 1000);
+    cache.set('c', 3, 1000);
+    expect(cache.get('a')).toBeUndefined();
+    expect(cache.size).toBe(2);
 
     let calls = 0;
     const loader = async () => {
       calls++;
       return 42;
     };
-    const [x, y] = await Promise.all([c.getOrLoad('k', 1000, loader), c.getOrLoad('k', 1000, loader)]);
-    expect([x, y, calls]).toEqual([42, 42, 1]);
-    await expect(c.getOrLoad('err', 1000, async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
-    expect(c.get('err')).toBeUndefined();
+    const [first, second] = await Promise.all([cache.getOrLoad('k', 1000, loader), cache.getOrLoad('k', 1000, loader)]);
+    expect([first, second, calls]).toEqual([42, 42, 1]);
+    await expect(cache.getOrLoad('err', 1000, async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    expect(cache.get('err')).toBeUndefined();
   });
 });
 
@@ -158,18 +158,18 @@ describe('toGameError', () => {
 });
 
 describe('loadGameModules', () => {
-  const cmd = (name: string) => ({ data: new SlashCommandBuilder().setName(name).setDescription('d'), execute: async () => {} });
+  const fakeCommand = (name: string) => ({ data: new SlashCommandBuilder().setName(name).setDescription('d'), execute: async () => {} });
 
   it('isolates a failing or disabled module from the others', () => {
-    const defs: GameModuleDefinition[] = [
+    const definitions: GameModuleDefinition[] = [
       { id: 'broken', name: 'Broken', setup: () => { throw new Error('boom'); } },
       { id: 'off', name: 'Off', setup: () => ({ status: 'disabled', reason: 'no key' }) },
-      { id: 'ok', name: 'Ok', setup: () => ({ status: 'enabled', commands: [cmd('ok')] }) },
-      { id: 'dup', name: 'Dup', setup: () => ({ status: 'enabled', commands: [cmd('ok')] }) },
+      { id: 'ok', name: 'Ok', setup: () => ({ status: 'enabled', commands: [fakeCommand('ok')] }) },
+      { id: 'dup', name: 'Dup', setup: () => ({ status: 'enabled', commands: [fakeCommand('ok')] }) },
     ];
-    const r = loadGameModules(defs, {});
-    expect(r.commands.map((c) => c.data.name)).toEqual(['ok']);
-    expect(r.statuses.map((s) => [s.id, s.enabled])).toEqual([
+    const loaded = loadGameModules(definitions, {});
+    expect(loaded.commands.map((command) => command.data.name)).toEqual(['ok']);
+    expect(loaded.statuses.map((status) => [status.id, status.enabled])).toEqual([
       ['broken', false],
       ['off', false],
       ['ok', true],
@@ -180,16 +180,16 @@ describe('loadGameModules', () => {
 
 describe('buildStatsEmbed', () => {
   it('renders the normalised stats and flags unofficial sources', () => {
-    const e = buildStatsEmbed({
+    const embedJson = buildStatsEmbed({
       game: { id: 'g', name: 'Game', color: 0x123456 },
       player: { name: 'Player#EUW', level: 120 },
       rank: { label: 'Gold II', detail: '45 LP' },
       sections: [{ title: 'Classée', lines: [{ label: 'Victoires', value: '12' }] }, { title: 'Vide', lines: [] }],
       source: { name: 'Example', official: false },
     }).toJSON();
-    expect(e.title).toBe('Player#EUW');
-    expect(e.description).toContain('Gold II');
-    expect(e.fields).toHaveLength(1);
-    expect(e.footer?.text).toContain('non officiel');
+    expect(embedJson.title).toBe('Player#EUW');
+    expect(embedJson.description).toContain('Gold II');
+    expect(embedJson.fields).toHaveLength(1);
+    expect(embedJson.footer?.text).toContain('non officiel');
   });
 });

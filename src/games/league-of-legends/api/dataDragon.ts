@@ -27,9 +27,9 @@ export class DataDragon {
   /** champion numeric id ("103") → localised name ("Ahri"). */
   championNames(): Promise<Map<string, string>> {
     return this.cache.getOrLoad('champions', TWELVE_HOURS, async () => {
-      const v = await this.latestVersion();
-      const doc = await this.http.getJson<{ data: Record<string, { key: string; name: string }> }>(`/cdn/${v}/data/fr_FR/champion.json`);
-      return new Map(Object.values(doc.data).map((c) => [c.key, c.name]));
+      const version = await this.latestVersion();
+      const document = await this.http.getJson<{ data: Record<string, { key: string; name: string }> }>(`/cdn/${version}/data/fr_FR/champion.json`);
+      return new Map(Object.values(document.data).map((champion) => [champion.key, champion.name]));
     }) as Promise<Map<string, string>>;
   }
 

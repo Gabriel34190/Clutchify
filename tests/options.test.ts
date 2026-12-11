@@ -9,12 +9,12 @@ import { describe, expect, it } from 'vitest';
 const DIR = path.resolve('src/bot/commands');
 
 describe('command options', () => {
-  for (const file of readdirSync(DIR).filter((f) => f.endsWith('.ts'))) {
+  for (const file of readdirSync(DIR).filter((fileName) => fileName.endsWith('.ts'))) {
     it(`${file}: every read option is declared`, () => {
-      const src = readFileSync(path.join(DIR, file), 'utf8');
-      const declared = new Set([...src.matchAll(/\.setName\('([a-z0-9_-]+)'\)/g)].map((m) => m[1]));
-      const used = [...src.matchAll(/options\.get(?:String|Integer|Boolean|User|Role|Channel|Attachment|Number|Member)\('([a-z0-9_-]+)'/g)].map((m) => m[1]);
-      const missing = used.filter((u) => !declared.has(u));
+      const source = readFileSync(path.join(DIR, file), 'utf8');
+      const declared = new Set([...source.matchAll(/\.setName\('([a-z0-9_-]+)'\)/g)].map((found) => found[1]));
+      const used = [...source.matchAll(/options\.get(?:String|Integer|Boolean|User|Role|Channel|Attachment|Number|Member)\('([a-z0-9_-]+)'/g)].map((found) => found[1]);
+      const missing = used.filter((optionName) => !declared.has(optionName));
       expect(missing, `undeclared options in ${file}`).toEqual([]);
     });
   }

@@ -1,5 +1,5 @@
 import { createCanvas, type Image } from '@napi-rs/canvas';
-import { achievement, type AchievementDef } from '../services/achievementCatalog.js';
+import { achievement, type AchievementDefinition } from '../services/achievementCatalog.js';
 import { drawBadge } from './badges.js';
 import {
   body,
@@ -15,7 +15,7 @@ import {
   linearGradient,
   noGlow,
   roundRect,
-  type Ctx,
+  type CanvasContext,
 } from './draw.js';
 import { ensureFonts } from './fonts.js';
 import { drawLogoFull, drawLogoMark } from './logo.js';
@@ -58,458 +58,458 @@ export interface TeamCardData {
   createdAt: Date;
 }
 
-function drawPattern(ctx: Ctx, t: CardTemplate, w: number, h: number): void {
-  ctx.save();
-  ctx.strokeStyle = t.patternColor;
-  ctx.fillStyle = t.patternColor;
-  ctx.lineWidth = 2;
-  switch (t.pattern) {
+function drawPattern(context: CanvasContext, template: CardTemplate, width: number, height: number): void {
+  context.save();
+  context.strokeStyle = template.patternColor;
+  context.fillStyle = template.patternColor;
+  context.lineWidth = 2;
+  switch (template.pattern) {
     case 'grid':
-      for (let x = 0; x < w; x += 36) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, h);
-        ctx.stroke();
+      for (let x = 0; x < width; x += 36) {
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x, height);
+        context.stroke();
       }
-      for (let y = 0; y < h; y += 36) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
+      for (let y = 0; y < height; y += 36) {
+        context.beginPath();
+        context.moveTo(0, y);
+        context.lineTo(width, y);
+        context.stroke();
       }
       break;
     case 'lines':
-      ctx.lineWidth = 3;
-      for (let x = -h; x < w; x += 28) {
-        ctx.beginPath();
-        ctx.moveTo(x, h);
-        ctx.lineTo(x + h, 0);
-        ctx.stroke();
+      context.lineWidth = 3;
+      for (let x = -height; x < width; x += 28) {
+        context.beginPath();
+        context.moveTo(x, height);
+        context.lineTo(x + height, 0);
+        context.stroke();
       }
       break;
     case 'hex': {
-      const r = 34;
-      for (let row = 0, y = 0; y < h + r; row++, y += r * 1.5) {
-        for (let x = row % 2 ? r * 0.87 : 0; x < w + r; x += r * 1.74) {
-          hexPath(ctx, x, y, r - 3);
-          ctx.stroke();
+      const radius = 34;
+      for (let row = 0, y = 0; y < height + radius; row++, y += radius * 1.5) {
+        for (let x = row % 2 ? radius * 0.87 : 0; x < width + radius; x += radius * 1.74) {
+          hexPath(context, x, y, radius - 3);
+          context.stroke();
         }
       }
       break;
     }
     case 'rays': {
-      const cx = w / 2;
-      const cy = h * 0.36;
-      for (let i = 0; i < 36; i += 2) {
-        const a1 = (Math.PI * 2 * i) / 36;
-        const a2 = (Math.PI * 2 * (i + 1)) / 36;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a1) * w * 1.5, cy + Math.sin(a1) * w * 1.5);
-        ctx.lineTo(cx + Math.cos(a2) * w * 1.5, cy + Math.sin(a2) * w * 1.5);
-        ctx.closePath();
-        ctx.fill();
+      const centerX = width / 2;
+      const centerY = height * 0.36;
+      for (let ray = 0; ray < 36; ray += 2) {
+        const startAngle = (Math.PI * 2 * ray) / 36;
+        const endAngle = (Math.PI * 2 * (ray + 1)) / 36;
+        context.beginPath();
+        context.moveTo(centerX, centerY);
+        context.lineTo(centerX + Math.cos(startAngle) * width * 1.5, centerY + Math.sin(startAngle) * width * 1.5);
+        context.lineTo(centerX + Math.cos(endAngle) * width * 1.5, centerY + Math.sin(endAngle) * width * 1.5);
+        context.closePath();
+        context.fill();
       }
       break;
     }
     case 'holo': {
       const colors = ['rgba(34,211,238,0.10)', 'rgba(168,85,247,0.10)', 'rgba(236,72,153,0.10)', 'rgba(250,204,21,0.07)'];
-      for (let i = 0; i < 14; i++) {
-        ctx.fillStyle = colors[i % colors.length]!;
-        ctx.beginPath();
-        const x = -w + (i * w) / 5;
-        ctx.moveTo(x, h);
-        ctx.lineTo(x + 70, h);
-        ctx.lineTo(x + 70 + h * 0.8, 0);
-        ctx.lineTo(x + h * 0.8, 0);
-        ctx.closePath();
-        ctx.fill();
+      for (let stripe = 0; stripe < 14; stripe++) {
+        context.fillStyle = colors[stripe % colors.length]!;
+        context.beginPath();
+        const x = -width + (stripe * width) / 5;
+        context.moveTo(x, height);
+        context.lineTo(x + 70, height);
+        context.lineTo(x + 70 + height * 0.8, 0);
+        context.lineTo(x + height * 0.8, 0);
+        context.closePath();
+        context.fill();
       }
       break;
     }
   }
-  ctx.restore();
+  context.restore();
 }
 
 /** Deterministic sparkles (no randomness: the same card always renders identically). */
-function drawParticles(ctx: Ctx, t: CardTemplate, w: number, h: number, seed: string): void {
-  let s = [...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
-  ctx.save();
-  for (let i = 0; i < 60; i++) {
-    const x = rnd() * w;
-    const y = rnd() * h * 0.7;
-    const r = 1 + rnd() * 2.6;
-    ctx.fillStyle = hexToRgba(t.accent.startsWith('#') ? t.accent : '#ffffff', 0.25 + rnd() * 0.6);
-    glow(ctx, t.glow, 8);
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+function drawParticles(context: CanvasContext, template: CardTemplate, width: number, height: number, seed: string): void {
+  let state = [...seed].reduce((hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0, 7);
+  const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  context.save();
+  for (let particle = 0; particle < 60; particle++) {
+    const x = random() * width;
+    const y = random() * height * 0.7;
+    const radius = 1 + random() * 2.6;
+    context.fillStyle = hexToRgba(template.accent.startsWith('#') ? template.accent : '#ffffff', 0.25 + random() * 0.6);
+    glow(context, template.glow, 8);
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
   }
-  ctx.restore();
+  context.restore();
 }
 
-function drawFrame(ctx: Ctx, t: CardTemplate, w: number, h: number, chamfer: number): void {
-  const fw = t.frameWidth;
-  ctx.save();
-  glow(ctx, t.glow, 14);
-  chamferRect(ctx, fw / 2, fw / 2, w - fw, h - fw, chamfer);
-  ctx.lineWidth = fw;
-  ctx.strokeStyle = linearGradient(ctx, 0, 0, w, h, t.frame);
-  ctx.stroke();
-  noGlow(ctx);
-  chamferRect(ctx, fw + 8, fw + 8, w - 2 * fw - 16, h - 2 * fw - 16, chamfer - 6);
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = hexToRgba('#ffffff', 0.18);
-  ctx.stroke();
-  ctx.restore();
+function drawFrame(context: CanvasContext, template: CardTemplate, width: number, height: number, chamfer: number): void {
+  const frameWidth = template.frameWidth;
+  context.save();
+  glow(context, template.glow, 14);
+  chamferRect(context, frameWidth / 2, frameWidth / 2, width - frameWidth, height - frameWidth, chamfer);
+  context.lineWidth = frameWidth;
+  context.strokeStyle = linearGradient(context, 0, 0, width, height, template.frame);
+  context.stroke();
+  noGlow(context);
+  chamferRect(context, frameWidth + 8, frameWidth + 8, width - 2 * frameWidth - 16, height - 2 * frameWidth - 16, chamfer - 6);
+  context.lineWidth = 2;
+  context.strokeStyle = hexToRgba('#ffffff', 0.18);
+  context.stroke();
+  context.restore();
 }
 
-function statCell(ctx: Ctx, t: CardTemplate, x: number, y: number, w: number, h: number, value: string, label: string): void {
-  ctx.fillStyle = t.statPanel;
-  chamferRect(ctx, x, y, w, h, 12);
-  ctx.fill();
-  ctx.strokeStyle = hexToRgba('#ffffff', 0.08);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = t.text;
-  fitText(ctx, value, x + w / 2, y + h * 0.56, w - 16, 44, (s) => display(s, 800));
-  ctx.fillStyle = t.textMuted;
-  ctx.font = body(20, 700);
-  ctx.fillText(label, x + w / 2, y + h - 16);
-  ctx.textAlign = 'left';
+function statCell(context: CanvasContext, template: CardTemplate, x: number, y: number, width: number, height: number, value: string, label: string): void {
+  context.fillStyle = template.statPanel;
+  chamferRect(context, x, y, width, height, 12);
+  context.fill();
+  context.strokeStyle = hexToRgba('#ffffff', 0.08);
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.textAlign = 'center';
+  context.fillStyle = template.text;
+  fitText(context, value, x + width / 2, y + height * 0.56, width - 16, 44, (fontSize) => display(fontSize, 800));
+  context.fillStyle = template.textMuted;
+  context.font = body(20, 700);
+  context.fillText(label, x + width / 2, y + height - 16);
+  context.textAlign = 'left';
 }
 
-function flagPlate(ctx: Ctx, code: string, x: number, y: number, t: CardTemplate): void {
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  roundRect(ctx, x, y, 78, 42, 8);
-  ctx.fill();
-  ctx.strokeStyle = t.accent;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = t.text;
-  ctx.font = display(22, 800);
-  ctx.textAlign = 'center';
-  ctx.fillText(code, x + 39, y + 30);
-  ctx.textAlign = 'left';
+function flagPlate(context: CanvasContext, code: string, x: number, y: number, template: CardTemplate): void {
+  context.fillStyle = 'rgba(0,0,0,0.45)';
+  roundRect(context, x, y, 78, 42, 8);
+  context.fill();
+  context.strokeStyle = template.accent;
+  context.lineWidth = 2;
+  context.stroke();
+  context.fillStyle = template.text;
+  context.font = display(22, 800);
+  context.textAlign = 'center';
+  context.fillText(code, x + 39, y + 30);
+  context.textAlign = 'left';
 }
 
-function awardStrip(ctx: Ctx, awards: { code: string; count: number }[], x: number, y: number, maxW: number, r: number, t: CardTemplate): void {
-  const defs = awards
-    .map((a) => ({ def: achievement(a.code), count: a.count }))
-    .sort((a, b) => order(a.def) - order(b.def))
-    .slice(0, Math.floor(maxW / (r * 2.3)));
-  let cx = x + r;
-  for (const { def, count } of defs) {
-    drawBadge(ctx, def, cx, y, r);
+function awardStrip(context: CanvasContext, awards: { code: string; count: number }[], x: number, y: number, maxWidth: number, radius: number, template: CardTemplate): void {
+  const badges = awards
+    .map((award) => ({ definition: achievement(award.code), count: award.count }))
+    .sort((first, second) => order(first.definition) - order(second.definition))
+    .slice(0, Math.floor(maxWidth / (radius * 2.3)));
+  let centerX = x + radius;
+  for (const { definition, count } of badges) {
+    drawBadge(context, definition, centerX, y, radius);
     if (count > 1) {
-      ctx.fillStyle = t.text;
-      ctx.font = display(16, 900);
-      ctx.textAlign = 'center';
-      ctx.fillText(`×${count}`, cx, y + r + 22);
-      ctx.textAlign = 'left';
+      context.fillStyle = template.text;
+      context.font = display(16, 900);
+      context.textAlign = 'center';
+      context.fillText(`×${count}`, centerX, y + radius + 22);
+      context.textAlign = 'left';
     }
-    cx += r * 2.3;
+    centerX += radius * 2.3;
   }
 }
 
 const AWARD_PRIORITY = ['CHAMPION', 'UNDEFEATED', 'TOURNAMENT_MVP', 'FINALIST', 'BEST_PLAYER', 'BEST_CAPTAIN', 'MVP', 'FEAT', 'WIN_STREAK_10', 'WIN_STREAK_5', 'WIN_STREAK_3', 'FIRST_WIN', 'EVENT_PARTICIPANT'];
-const order = (d: AchievementDef) => {
-  const i = AWARD_PRIORITY.indexOf(d.code);
-  return i === -1 ? 99 : i;
+const order = (definition: AchievementDefinition) => {
+  const index = AWARD_PRIORITY.indexOf(definition.code);
+  return index === -1 ? 99 : index;
 };
 
 export async function renderPlayerCard(data: PlayerCardData, templateId: string): Promise<Buffer> {
   ensureFonts();
-  const t = getTemplate(templateId);
-  const W = 900;
-  const H = 1260;
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
+  const template = getTemplate(templateId);
+  const cardWidth = 900;
+  const cardHeight = 1260;
+  const canvas = createCanvas(cardWidth, cardHeight);
+  const context = canvas.getContext('2d');
 
   // Background.
-  chamferRect(ctx, 0, 0, W, H, 60);
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = linearGradient(ctx, 0, 0, 0, H, t.background);
-  ctx.fillRect(0, 0, W, H);
-  drawPattern(ctx, t, W, H);
-  const halo = ctx.createRadialGradient(W / 2, 470, 40, W / 2, 470, 520);
-  halo.addColorStop(0, data.teamColor ? hexToRgba(data.teamColor, 0.45) : t.glow);
+  chamferRect(context, 0, 0, cardWidth, cardHeight, 60);
+  context.save();
+  context.clip();
+  context.fillStyle = linearGradient(context, 0, 0, 0, cardHeight, template.background);
+  context.fillRect(0, 0, cardWidth, cardHeight);
+  drawPattern(context, template, cardWidth, cardHeight);
+  const halo = context.createRadialGradient(cardWidth / 2, 470, 40, cardWidth / 2, 470, 520);
+  halo.addColorStop(0, data.teamColor ? hexToRgba(data.teamColor, 0.45) : template.glow);
   halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
-  if (t.particles) drawParticles(ctx, t, W, H, data.name);
+  context.fillStyle = halo;
+  context.fillRect(0, 0, cardWidth, cardHeight);
+  if (template.particles) drawParticles(context, template, cardWidth, cardHeight, data.name);
   // Subtle brand watermark behind the photo.
-  ctx.globalAlpha = 0.07;
-  drawLogoMark(ctx, W / 2, 470, 700, { glow: false });
-  ctx.globalAlpha = 1;
-  ctx.restore();
+  context.globalAlpha = 0.07;
+  drawLogoMark(context, cardWidth / 2, 470, 700, { glow: false });
+  context.globalAlpha = 1;
+  context.restore();
 
   // Photo.
-  const pcx = W / 2;
-  const pcy = 450;
-  const pr = 250;
-  ctx.save();
-  glow(ctx, t.glow, 60);
-  hexPath(ctx, pcx, pcy, pr + 14);
-  ctx.fillStyle = linearGradient(ctx, pcx - pr, pcy - pr, pcx + pr, pcy + pr, t.frame);
-  ctx.fill();
-  noGlow(ctx);
-  hexPath(ctx, pcx, pcy, pr);
-  ctx.clip();
-  ctx.fillStyle = linearGradient(ctx, 0, pcy - pr, 0, pcy + pr, ['#2a2140', '#0b0a10']);
-  ctx.fillRect(pcx - pr, pcy - pr, pr * 2, pr * 2);
-  if (data.photo) drawCover(ctx, data.photo, pcx - pr, pcy - pr, pr * 2, pr * 2);
-  else drawInitials(ctx, data.name, pcx, pcy, 150, t.text);
-  const fade = ctx.createLinearGradient(0, pcy + pr * 0.35, 0, pcy + pr);
+  const photoCenterX = cardWidth / 2;
+  const photoCenterY = 450;
+  const photoRadius = 250;
+  context.save();
+  glow(context, template.glow, 60);
+  hexPath(context, photoCenterX, photoCenterY, photoRadius + 14);
+  context.fillStyle = linearGradient(context, photoCenterX - photoRadius, photoCenterY - photoRadius, photoCenterX + photoRadius, photoCenterY + photoRadius, template.frame);
+  context.fill();
+  noGlow(context);
+  hexPath(context, photoCenterX, photoCenterY, photoRadius);
+  context.clip();
+  context.fillStyle = linearGradient(context, 0, photoCenterY - photoRadius, 0, photoCenterY + photoRadius, ['#2a2140', '#0b0a10']);
+  context.fillRect(photoCenterX - photoRadius, photoCenterY - photoRadius, photoRadius * 2, photoRadius * 2);
+  if (data.photo) drawCover(context, data.photo, photoCenterX - photoRadius, photoCenterY - photoRadius, photoRadius * 2, photoRadius * 2);
+  else drawInitials(context, data.name, photoCenterX, photoCenterY, 150, template.text);
+  const fade = context.createLinearGradient(0, photoCenterY + photoRadius * 0.35, 0, photoCenterY + photoRadius);
   fade.addColorStop(0, 'rgba(7,6,11,0)');
   fade.addColorStop(1, 'rgba(7,6,11,0.75)');
-  ctx.fillStyle = fade;
-  ctx.fillRect(pcx - pr, pcy - pr, pr * 2, pr * 2);
-  ctx.restore();
+  context.fillStyle = fade;
+  context.fillRect(photoCenterX - photoRadius, photoCenterY - photoRadius, photoRadius * 2, photoRadius * 2);
+  context.restore();
 
   // Rating + position (top-left).
-  ctx.textAlign = 'center';
+  context.textAlign = 'center';
   if (data.rating !== null) {
-    ctx.fillStyle = t.text;
-    glow(ctx, t.glow, 24);
-    ctx.font = display(104, 900);
-    ctx.fillText(String(data.rating), 140, 200);
-    noGlow(ctx);
-    ctx.fillStyle = t.textMuted;
-    ctx.font = body(24, 700);
-    ctx.fillText('NOTE', 140, 232);
+    context.fillStyle = template.text;
+    glow(context, template.glow, 24);
+    context.font = display(104, 900);
+    context.fillText(String(data.rating), 140, 200);
+    noGlow(context);
+    context.fillStyle = template.textMuted;
+    context.font = body(24, 700);
+    context.fillText('NOTE', 140, 232);
   }
   if (data.position) {
-    ctx.fillStyle = t.accent;
-    fitText(ctx, data.position.toUpperCase(), 140, data.rating !== null ? 282 : 200, 180, 32, (s) => display(s, 800));
+    context.fillStyle = template.accent;
+    fitText(context, data.position.toUpperCase(), 140, data.rating !== null ? 282 : 200, 180, 32, (fontSize) => display(fontSize, 800));
   }
   if (data.number !== null) {
-    ctx.fillStyle = hexToRgba('#ffffff', 0.85);
-    ctx.font = display(40, 900);
-    ctx.fillText(`#${data.number}`, 140, data.rating !== null || data.position ? 340 : 200);
+    context.fillStyle = hexToRgba('#ffffff', 0.85);
+    context.font = display(40, 900);
+    context.fillText(`#${data.number}`, 140, data.rating !== null || data.position ? 340 : 200);
   }
-  ctx.textAlign = 'left';
+  context.textAlign = 'left';
 
   // Team logo (top-right).
   if (data.teamLogo) {
-    ctx.save();
-    glow(ctx, t.glow, 20);
-    drawContain(ctx, data.teamLogo, W - 230, 110, 140, 140);
-    ctx.restore();
+    context.save();
+    glow(context, template.glow, 20);
+    drawContain(context, data.teamLogo, cardWidth - 230, 110, 140, 140);
+    context.restore();
   } else if (data.teamTag || data.teamName) {
-    ctx.fillStyle = t.statPanel;
-    hexPath(ctx, W - 160, 180, 70);
-    ctx.fill();
-    ctx.strokeStyle = t.accent;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = t.text;
-    ctx.textAlign = 'center';
-    fitText(ctx, (data.teamTag ?? data.teamName ?? '').slice(0, 5), W - 160, 192, 110, 34, (s) => display(s, 900));
-    ctx.textAlign = 'left';
+    context.fillStyle = template.statPanel;
+    hexPath(context, cardWidth - 160, 180, 70);
+    context.fill();
+    context.strokeStyle = template.accent;
+    context.lineWidth = 3;
+    context.stroke();
+    context.fillStyle = template.text;
+    context.textAlign = 'center';
+    fitText(context, (data.teamTag ?? data.teamName ?? '').slice(0, 5), cardWidth - 160, 192, 110, 34, (fontSize) => display(fontSize, 900));
+    context.textAlign = 'left';
   }
-  if (data.nationality) flagPlate(ctx, data.nationality, W - 199, 268, t);
+  if (data.nationality) flagPlate(context, data.nationality, cardWidth - 199, 268, template);
 
   // Ribbon.
-  const ribbon = data.edition ?? t.ribbon;
+  const ribbon = data.edition ?? template.ribbon;
   if (ribbon) {
-    ctx.save();
-    ctx.fillStyle = linearGradient(ctx, 0, 0, W, 0, t.frame);
-    chamferRect(ctx, W / 2 - 170, 52, 340, 44, 14);
-    ctx.fill();
-    ctx.fillStyle = BRAND.black;
-    ctx.textAlign = 'center';
-    fitText(ctx, ribbon.toUpperCase(), W / 2, 84, 310, 22, (s) => display(s, 900));
-    ctx.restore();
+    context.save();
+    context.fillStyle = linearGradient(context, 0, 0, cardWidth, 0, template.frame);
+    chamferRect(context, cardWidth / 2 - 170, 52, 340, 44, 14);
+    context.fill();
+    context.fillStyle = BRAND.black;
+    context.textAlign = 'center';
+    fitText(context, ribbon.toUpperCase(), cardWidth / 2, 84, 310, 22, (fontSize) => display(fontSize, 900));
+    context.restore();
   }
 
   // Name plate.
-  ctx.textAlign = 'center';
-  ctx.fillStyle = t.text;
-  glow(ctx, t.glow, 26);
-  fitText(ctx, data.name.toUpperCase(), W / 2, 790, W - 140, 74, (s) => display(s, 900), 28);
-  noGlow(ctx);
-  const sub = [data.teamName, data.game].filter(Boolean).join('  •  ');
-  if (sub) {
-    ctx.fillStyle = t.textMuted;
-    fitText(ctx, sub.toUpperCase(), W / 2, 836, W - 160, 30, (s) => body(s, 700));
+  context.textAlign = 'center';
+  context.fillStyle = template.text;
+  glow(context, template.glow, 26);
+  fitText(context, data.name.toUpperCase(), cardWidth / 2, 790, cardWidth - 140, 74, (fontSize) => display(fontSize, 900), 28);
+  noGlow(context);
+  const subtitle = [data.teamName, data.game].filter(Boolean).join('  •  ');
+  if (subtitle) {
+    context.fillStyle = template.textMuted;
+    fitText(context, subtitle.toUpperCase(), cardWidth / 2, 836, cardWidth - 160, 30, (fontSize) => body(fontSize, 700));
   }
-  ctx.textAlign = 'left';
-  ctx.fillStyle = linearGradient(ctx, 120, 0, W - 120, 0, ['rgba(0,0,0,0)', t.accent, 'rgba(0,0,0,0)']);
-  ctx.fillRect(120, 860, W - 240, 3);
+  context.textAlign = 'left';
+  context.fillStyle = linearGradient(context, 120, 0, cardWidth - 120, 0, ['rgba(0,0,0,0)', template.accent, 'rgba(0,0,0,0)']);
+  context.fillRect(120, 860, cardWidth - 240, 3);
 
   // Stats grid 3x2.
-  const s = data.stats;
+  const stats = data.stats;
   const cells: [string, string][] = [
-    [String(s.played), 'MATCHS'],
-    [String(s.wins), 'VICTOIRES'],
-    [s.winRate === null ? '—' : `${Math.round(s.winRate)}%`, 'WIN RATE'],
-    [String(s.titles), 'TITRES'],
-    [String(s.mvps), 'MVP'],
-    [String(s.tournaments), 'TOURNOIS'],
+    [String(stats.played), 'MATCHS'],
+    [String(stats.wins), 'VICTOIRES'],
+    [stats.winRate === null ? '—' : `${Math.round(stats.winRate)}%`, 'WIN RATE'],
+    [String(stats.titles), 'TITRES'],
+    [String(stats.mvps), 'MVP'],
+    [String(stats.tournaments), 'TOURNOIS'],
   ];
-  const gx = 80;
-  const gy = 885;
-  const cw = (W - 160 - 2 * 18) / 3;
-  const ch = 108;
-  cells.forEach(([v, l], i) => statCell(ctx, t, gx + (i % 3) * (cw + 18), gy + Math.floor(i / 3) * (ch + 14), cw, ch, v, l));
+  const gridX = 80;
+  const gridY = 885;
+  const cellWidth = (cardWidth - 160 - 2 * 18) / 3;
+  const cellHeight = 108;
+  cells.forEach(([value, label], index) => statCell(context, template, gridX + (index % 3) * (cellWidth + 18), gridY + Math.floor(index / 3) * (cellHeight + 14), cellWidth, cellHeight, value, label));
 
   // Awards + footer.
-  if (data.awards.length) awardStrip(ctx, data.awards, 90, 1158, W - 420, 24, t);
-  ctx.save();
-  ctx.globalAlpha = 0.9;
-  drawLogoFull(ctx, W - 330, 1170, 40, t.text);
-  ctx.restore();
+  if (data.awards.length) awardStrip(context, data.awards, 90, 1158, cardWidth - 420, 24, template);
+  context.save();
+  context.globalAlpha = 0.9;
+  drawLogoFull(context, cardWidth - 330, 1170, 40, template.text);
+  context.restore();
 
-  drawFrame(ctx, t, W, H, 60);
+  drawFrame(context, template, cardWidth, cardHeight, 60);
   return canvas.toBuffer('image/png');
 }
 
 export async function renderTeamCard(data: TeamCardData, templateId: string): Promise<Buffer> {
   ensureFonts();
-  const t = getTemplate(templateId);
-  const W = 1500;
-  const H = 860;
-  const canvas = createCanvas(W, H);
-  const ctx = canvas.getContext('2d');
-  const primary = data.primaryColor ?? t.accent;
+  const template = getTemplate(templateId);
+  const cardWidth = 1500;
+  const cardHeight = 860;
+  const canvas = createCanvas(cardWidth, cardHeight);
+  const context = canvas.getContext('2d');
+  const primary = data.primaryColor ?? template.accent;
 
-  chamferRect(ctx, 0, 0, W, H, 50);
-  ctx.save();
-  ctx.clip();
-  ctx.fillStyle = linearGradient(ctx, 0, 0, W, H, t.background);
-  ctx.fillRect(0, 0, W, H);
+  chamferRect(context, 0, 0, cardWidth, cardHeight, 50);
+  context.save();
+  context.clip();
+  context.fillStyle = linearGradient(context, 0, 0, cardWidth, cardHeight, template.background);
+  context.fillRect(0, 0, cardWidth, cardHeight);
   if (data.banner) {
-    ctx.globalAlpha = 0.45;
-    drawCover(ctx, data.banner, 0, 0, W, H);
-    ctx.globalAlpha = 1;
+    context.globalAlpha = 0.45;
+    drawCover(context, data.banner, 0, 0, cardWidth, cardHeight);
+    context.globalAlpha = 1;
   }
-  drawPattern(ctx, t, W, H);
-  const shade = ctx.createLinearGradient(0, 0, W, 0);
+  drawPattern(context, template, cardWidth, cardHeight);
+  const shade = context.createLinearGradient(0, 0, cardWidth, 0);
   shade.addColorStop(0, 'rgba(7,6,11,0.35)');
   shade.addColorStop(0.45, 'rgba(7,6,11,0.8)');
   shade.addColorStop(1, 'rgba(7,6,11,0.92)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, W, H);
-  const halo = ctx.createRadialGradient(300, 380, 30, 300, 380, 420);
+  context.fillStyle = shade;
+  context.fillRect(0, 0, cardWidth, cardHeight);
+  const halo = context.createRadialGradient(300, 380, 30, 300, 380, 420);
   halo.addColorStop(0, hexToRgba(primary.startsWith('#') ? primary : '#a855f7', 0.5));
   halo.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
-  if (t.particles) drawParticles(ctx, t, W, H, data.name);
-  ctx.restore();
+  context.fillStyle = halo;
+  context.fillRect(0, 0, cardWidth, cardHeight);
+  if (template.particles) drawParticles(context, template, cardWidth, cardHeight, data.name);
+  context.restore();
 
   // Logo.
-  ctx.save();
-  glow(ctx, hexToRgba(primary, 0.8), 50);
-  hexPath(ctx, 300, 370, 215);
-  ctx.fillStyle = linearGradient(ctx, 100, 170, 500, 570, data.secondaryColor ? [primary, data.secondaryColor] : [...t.frame]);
-  ctx.fill();
-  noGlow(ctx);
-  hexPath(ctx, 300, 370, 200);
-  ctx.fillStyle = '#0b0a10';
-  ctx.fill();
+  context.save();
+  glow(context, hexToRgba(primary, 0.8), 50);
+  hexPath(context, 300, 370, 215);
+  context.fillStyle = linearGradient(context, 100, 170, 500, 570, data.secondaryColor ? [primary, data.secondaryColor] : [...template.frame]);
+  context.fill();
+  noGlow(context);
+  hexPath(context, 300, 370, 200);
+  context.fillStyle = '#0b0a10';
+  context.fill();
   if (data.logo) {
-    hexPath(ctx, 300, 370, 196);
-    ctx.clip();
-    drawContain(ctx, data.logo, 145, 215, 310, 310);
+    hexPath(context, 300, 370, 196);
+    context.clip();
+    drawContain(context, data.logo, 145, 215, 310, 310);
   } else {
     if (data.tag) {
-      ctx.fillStyle = t.text;
-      ctx.textAlign = 'center';
-      fitText(ctx, data.tag, 300, 405, 300, 110, (s) => display(s, 900));
-      ctx.textAlign = 'left';
-    } else drawInitials(ctx, data.name, 300, 370, 110, t.text);
+      context.fillStyle = template.text;
+      context.textAlign = 'center';
+      fitText(context, data.tag, 300, 405, 300, 110, (fontSize) => display(fontSize, 900));
+      context.textAlign = 'left';
+    } else drawInitials(context, data.name, 300, 370, 110, template.text);
   }
-  ctx.restore();
+  context.restore();
 
   // Rank badge under logo.
-  ctx.textAlign = 'center';
+  context.textAlign = 'center';
   if (data.rank) {
-    ctx.fillStyle = linearGradient(ctx, 160, 0, 440, 0, t.frame);
-    chamferRect(ctx, 170, 615, 260, 70, 16);
-    ctx.fill();
-    ctx.fillStyle = BRAND.black;
-    ctx.font = display(38, 900);
-    ctx.fillText(`#${data.rank.rank}`, 300, 663);
-    ctx.fillStyle = t.textMuted;
-    ctx.font = body(22, 700);
-    ctx.fillText(`CLASSEMENT · ${data.rank.of} ÉQUIPES`, 300, 718);
+    context.fillStyle = linearGradient(context, 160, 0, 440, 0, template.frame);
+    chamferRect(context, 170, 615, 260, 70, 16);
+    context.fill();
+    context.fillStyle = BRAND.black;
+    context.font = display(38, 900);
+    context.fillText(`#${data.rank.rank}`, 300, 663);
+    context.fillStyle = template.textMuted;
+    context.font = body(22, 700);
+    context.fillText(`CLASSEMENT · ${data.rank.of} ÉQUIPES`, 300, 718);
   } else {
-    ctx.fillStyle = t.textMuted;
-    ctx.font = body(22, 700);
-    ctx.fillText('NON CLASSÉE', 300, 663);
+    context.fillStyle = template.textMuted;
+    context.font = body(22, 700);
+    context.fillText('NON CLASSÉE', 300, 663);
   }
-  ctx.textAlign = 'left';
+  context.textAlign = 'left';
 
   // Identity.
-  const x0 = 580;
-  ctx.fillStyle = t.accent;
-  ctx.font = body(28, 700);
-  ctx.fillText(`${data.game.toUpperCase()}${data.tag ? `  •  [${data.tag}]` : ''}`, x0, 130);
-  ctx.fillStyle = t.text;
-  glow(ctx, t.glow, 24);
-  fitText(ctx, data.name.toUpperCase(), x0, 210, W - x0 - 80, 80, (s) => display(s, 900), 30);
-  noGlow(ctx);
-  ctx.fillStyle = t.textMuted;
-  ctx.font = body(26, 600);
-  ctx.fillText(`Capitaine : ${data.captain ?? '—'}   ·   Fondée le ${data.createdAt.toLocaleDateString('fr-FR')}`, x0, 256);
+  const contentX = 580;
+  context.fillStyle = template.accent;
+  context.font = body(28, 700);
+  context.fillText(`${data.game.toUpperCase()}${data.tag ? `  •  [${data.tag}]` : ''}`, contentX, 130);
+  context.fillStyle = template.text;
+  glow(context, template.glow, 24);
+  fitText(context, data.name.toUpperCase(), contentX, 210, cardWidth - contentX - 80, 80, (fontSize) => display(fontSize, 900), 30);
+  noGlow(context);
+  context.fillStyle = template.textMuted;
+  context.font = body(26, 600);
+  context.fillText(`Capitaine : ${data.captain ?? '—'}   ·   Fondée le ${data.createdAt.toLocaleDateString('fr-FR')}`, contentX, 256);
 
   // Stats row.
-  const st = data.stats;
+  const stats = data.stats;
   const cells: [string, string][] = [
-    [String(st.played), 'MATCHS'],
-    [`${st.wins}-${st.losses}`, 'V - D'],
-    [st.winRate === null ? '—' : `${Math.round(st.winRate)}%`, 'WIN RATE'],
-    [String(st.tournaments), 'TOURNOIS'],
-    [String(st.titles), 'TITRES'],
+    [String(stats.played), 'MATCHS'],
+    [`${stats.wins}-${stats.losses}`, 'V - D'],
+    [stats.winRate === null ? '—' : `${Math.round(stats.winRate)}%`, 'WIN RATE'],
+    [String(stats.tournaments), 'TOURNOIS'],
+    [String(stats.titles), 'TITRES'],
   ];
-  const cw = (W - x0 - 80 - 4 * 14) / 5;
-  cells.forEach(([v, l], i) => statCell(ctx, t, x0 + i * (cw + 14), 290, cw, 112, v, l));
+  const cellWidth = (cardWidth - contentX - 80 - 4 * 14) / 5;
+  cells.forEach(([value, label], index) => statCell(context, template, contentX + index * (cellWidth + 14), 290, cellWidth, 112, value, label));
 
   // Roster.
-  ctx.fillStyle = t.text;
-  ctx.font = display(24, 800);
-  ctx.fillText('EFFECTIF', x0, 456);
+  context.fillStyle = template.text;
+  context.font = display(24, 800);
+  context.fillText('EFFECTIF', contentX, 456);
   const roster = data.roster.slice(0, 10);
-  roster.forEach((r, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const rx = x0 + col * ((W - x0 - 80) / 2);
-    const ry = 476 + row * 50;
-    ctx.fillStyle = t.statPanel;
-    chamferRect(ctx, rx, ry, (W - x0 - 80) / 2 - 14, 42, 10);
-    ctx.fill();
-    ctx.fillStyle = t.text;
-    fitText(ctx, r.name, rx + 14, ry + 29, 260, 24, (s) => body(s, 700));
-    ctx.fillStyle = t.accent;
-    ctx.textAlign = 'right';
-    ctx.font = body(20, 700);
-    ctx.fillText(r.role.toUpperCase(), rx + (W - x0 - 80) / 2 - 28, ry + 28);
-    ctx.textAlign = 'left';
+  roster.forEach((member, index) => {
+    const column = index % 2;
+    const row = Math.floor(index / 2);
+    const cellX = contentX + column * ((cardWidth - contentX - 80) / 2);
+    const cellY = 476 + row * 50;
+    context.fillStyle = template.statPanel;
+    chamferRect(context, cellX, cellY, (cardWidth - contentX - 80) / 2 - 14, 42, 10);
+    context.fill();
+    context.fillStyle = template.text;
+    fitText(context, member.name, cellX + 14, cellY + 29, 260, 24, (fontSize) => body(fontSize, 700));
+    context.fillStyle = template.accent;
+    context.textAlign = 'right';
+    context.font = body(20, 700);
+    context.fillText(member.role.toUpperCase(), cellX + (cardWidth - contentX - 80) / 2 - 28, cellY + 28);
+    context.textAlign = 'left';
   });
   if (data.roster.length > roster.length) {
-    ctx.fillStyle = t.textMuted;
-    ctx.font = body(20, 600);
-    ctx.fillText(`+ ${data.roster.length - roster.length} autre(s)`, x0, 476 + 5 * 50 + 20);
+    context.fillStyle = template.textMuted;
+    context.font = body(20, 600);
+    context.fillText(`+ ${data.roster.length - roster.length} autre(s)`, contentX, 476 + 5 * 50 + 20);
   }
 
   // Titles won (by tournament name), between the roster and the footer.
   if (data.titles?.length) {
-    ctx.save();
-    ctx.fillStyle = '#facc15';
-    glow(ctx, 'rgba(250,204,21,0.55)', 12);
+    context.save();
+    context.fillStyle = '#facc15';
+    glow(context, 'rgba(250,204,21,0.55)', 12);
     const more = data.titles.length > 4 ? `  +${data.titles.length - 4}` : '';
-    fitText(ctx, `TITRES : ${data.titles.slice(0, 4).join('  ·  ').toUpperCase()}${more}`, x0, 762, W - x0 - 80, 24, (s) => display(s, 800));
-    ctx.restore();
+    fitText(context, `TITRES : ${data.titles.slice(0, 4).join('  ·  ').toUpperCase()}${more}`, contentX, 762, cardWidth - contentX - 80, 24, (fontSize) => display(fontSize, 800));
+    context.restore();
   }
 
   // Awards + footer.
-  if (data.awards.length) awardStrip(ctx, data.awards, 90, 790, 420, 24, t);
-  drawLogoFull(ctx, W - 380, 790, 44, t.text);
-  drawFrame(ctx, t, W, H, 50);
+  if (data.awards.length) awardStrip(context, data.awards, 90, 790, 420, 24, template);
+  drawLogoFull(context, cardWidth - 380, 790, 44, template.text);
+  drawFrame(context, template, cardWidth, cardHeight, 50);
   return canvas.toBuffer('image/png');
 }

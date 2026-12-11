@@ -10,8 +10,8 @@ export function brandEmbed(color: number = EMBED_COLORS.brand): EmbedBuilder {
 }
 
 export function successEmbed(title: string, description?: string): EmbedBuilder {
-  const e = brandEmbed(EMBED_COLORS.success).setTitle(`✅ ${title}`);
-  return description ? e.setDescription(description) : e;
+  const embed = brandEmbed(EMBED_COLORS.success).setTitle(`✅ ${title}`);
+  return description ? embed.setDescription(description) : embed;
 }
 
 export function errorEmbed(description: string, title = 'Action impossible'): EmbedBuilder {
@@ -19,8 +19,8 @@ export function errorEmbed(description: string, title = 'Action impossible'): Em
 }
 
 export function infoEmbed(title: string, description?: string): EmbedBuilder {
-  const e = brandEmbed().setTitle(title);
-  return description ? e.setDescription(description) : e;
+  const embed = brandEmbed().setTitle(title);
+  return description ? embed.setDescription(description) : embed;
 }
 
 export function warningEmbed(title: string, description: string): EmbedBuilder {
@@ -31,8 +31,8 @@ export function pngAttachment(data: Buffer, name: string): AttachmentBuilder {
   return new AttachmentBuilder(data, { name: `${name.replace(/[^a-z0-9_-]/gi, '_').slice(0, 60) || 'image'}.png` });
 }
 
-export function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+export function truncate(text: string, maxLength: number): string {
+  return text.length > maxLength ? `${text.slice(0, maxLength - 1)}…` : text;
 }
 
 export function field(name: string, value: string | number, inline = true): APIEmbedField {
@@ -44,7 +44,7 @@ export function winRate(rate: number | null): string {
 }
 
 export const MEDALS = ['🥇', '🥈', '🥉'];
-export const rankLabel = (i: number) => MEDALS[i] ?? `\`${String(i + 1).padStart(2, ' ')}.\``;
+export const rankLabel = (index: number) => MEDALS[index] ?? `\`${String(index + 1).padStart(2, ' ')}.\``;
 
 export const STAGE_LABELS: Record<Match['stage'], string> = {
   main: 'Tableau',
@@ -57,23 +57,23 @@ export const STAGE_LABELS: Record<Match['stage'], string> = {
   playoff: 'Playoffs',
 };
 
-export function groupName(i: number | null): string {
-  return i === null ? '' : `Groupe ${String.fromCharCode(65 + i)}`;
+export function groupName(groupIndex: number | null): string {
+  return groupIndex === null ? '' : `Groupe ${String.fromCharCode(65 + groupIndex)}`;
 }
 
-export function roundLabel(m: Match): string {
-  if (m.stage === 'grand_final' || m.stage === 'grand_final_reset') return STAGE_LABELS[m.stage];
-  if (m.stage === 'group') return `${groupName(m.groupIndex)} · J${m.round}`;
-  if (m.stage === 'swiss') return `Ronde ${m.round}`;
-  if (m.stage === 'lower') return `Loser R${m.round}`;
-  if (m.stage === 'upper') return `Winner R${m.round}`;
-  return `${m.stage === 'playoff' ? 'Playoffs ' : ''}Tour ${m.round}`;
+export function roundLabel(match: Match): string {
+  if (match.stage === 'grand_final' || match.stage === 'grand_final_reset') return STAGE_LABELS[match.stage];
+  if (match.stage === 'group') return `${groupName(match.groupIndex)} · J${match.round}`;
+  if (match.stage === 'swiss') return `Ronde ${match.round}`;
+  if (match.stage === 'lower') return `Loser R${match.round}`;
+  if (match.stage === 'upper') return `Winner R${match.round}`;
+  return `${match.stage === 'playoff' ? 'Playoffs ' : ''}Tour ${match.round}`;
 }
 
 export function teamLabel(teams: Map<string, Team>, id: string | null): string {
   if (!id) return '_À déterminer_';
-  const t = teams.get(id);
-  return t ? `**${t.name}**` : '_Équipe supprimée_';
+  const team = teams.get(id);
+  return team ? `**${team.name}**` : '_Équipe supprimée_';
 }
 
 const STATUS_ICON: Record<Match['status'], string> = {
@@ -84,18 +84,18 @@ const STATUS_ICON: Record<Match['status'], string> = {
   cancelled: '🚫',
 };
 
-export function matchLine(m: Match, teams: Map<string, Team>): string {
-  const a = teamLabel(teams, m.team1Id);
-  const b = m.team2Id ? teamLabel(teams, m.team2Id) : '_exempt_';
+export function matchLine(match: Match, teams: Map<string, Team>): string {
+  const team1Label = teamLabel(teams, match.team1Id);
+  const team2Label = match.team2Id ? teamLabel(teams, match.team2Id) : '_exempt_';
   let score = 'vs';
-  if (m.status === 'completed') {
-    if (!m.team2Id) score = '— exempt';
-    else if (m.forfeit) score = m.winnerId === m.team1Id ? 'W – FF' : 'FF – W';
-    else if (m.score1 === null || m.score2 === null) score = m.winnerId === m.team1Id ? 'V – D' : 'D – V';
-    else score = `${m.score1} – ${m.score2}`;
-  } else if (m.status === 'reported') {
-    score = `${m.reportedScore1} – ${m.reportedScore2} _(à confirmer)_`;
+  if (match.status === 'completed') {
+    if (!match.team2Id) score = '— exempt';
+    else if (match.forfeit) score = match.winnerId === match.team1Id ? 'W – FF' : 'FF – W';
+    else if (match.score1 === null || match.score2 === null) score = match.winnerId === match.team1Id ? 'V – D' : 'D – V';
+    else score = `${match.score1} – ${match.score2}`;
+  } else if (match.status === 'reported') {
+    score = `${match.reportedScore1} – ${match.reportedScore2} _(à confirmer)_`;
   }
-  const when = m.scheduledAt && m.status !== 'completed' ? ` · ${discordTime(m.scheduledAt, 'f')}` : '';
-  return `${STATUS_ICON[m.status]} \`#${m.number}\` ${a} ${score} ${b}${m.bestOf > 1 ? ` · Bo${m.bestOf}` : ''}${when}`;
+  const when = match.scheduledAt && match.status !== 'completed' ? ` · ${discordTime(match.scheduledAt, 'f')}` : '';
+  return `${STATUS_ICON[match.status]} \`#${match.number}\` ${team1Label} ${score} ${team2Label}${match.bestOf > 1 ? ` · Bo${match.bestOf}` : ''}${when}`;
 }

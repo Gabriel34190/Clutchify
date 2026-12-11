@@ -9,8 +9,8 @@ let registered = false;
 export function ensureFonts(): void {
   if (registered) return;
   GlobalFonts.registerFromPath(path.join(FONT_DIR, 'Orbitron.ttf'), 'Orbitron');
-  for (const w of ['Medium', 'SemiBold', 'Bold']) {
-    GlobalFonts.registerFromPath(path.join(FONT_DIR, `Rajdhani-${w}.ttf`), 'Rajdhani');
+  for (const weight of ['Medium', 'SemiBold', 'Bold']) {
+    GlobalFonts.registerFromPath(path.join(FONT_DIR, `Rajdhani-${weight}.ttf`), 'Rajdhani');
   }
   registered = true;
 }

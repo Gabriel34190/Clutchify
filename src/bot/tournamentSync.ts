@@ -17,42 +17,42 @@ export function slugify(name: string): string {
   );
 }
 
-export function tournamentFilePaths(dir: string, guildId: string, tournament: { id: string; name: string }) {
-  const base = path.join(dir, guildId, `${slugify(tournament.name)}-${tournament.id.slice(0, 8)}`);
+export function tournamentFilePaths(directory: string, guildId: string, tournament: { id: string; name: string }) {
+  const base = path.join(directory, guildId, `${slugify(tournament.name)}-${tournament.id.slice(0, 8)}`);
   return { csv: `${base}.csv`, json: `${base}.json` };
 }
 
 /** Atomic write: a crash mid-write never leaves a truncated file. */
 async function writeAtomic(file: string, content: string): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, content, 'utf8');
-  await rename(tmp, file);
+  const temporaryFile = `${file}.${process.pid}.tmp`;
+  await writeFile(temporaryFile, content, 'utf8');
+  await rename(temporaryFile, file);
 }
 
 /**
  * Writes (or rewrites) the tournament's CSV + JSON files in TOURNAMENT_FILES_DIR.
  * Called at start and after every change, so the files always mirror the database.
  */
-export async function writeTournamentFiles(ctx: AppContext, guildId: string, tournamentId: string): Promise<{ csv: string; json: string } | null> {
-  const dir = ctx.config.TOURNAMENT_FILES_DIR;
-  if (!dir) return null;
-  const snap = await tournamentSnapshot(ctx.db, guildId, tournamentId);
-  const files = tournamentFilePaths(dir, guildId, { id: tournamentId, name: snap.tournament.name });
+export async function writeTournamentFiles(context: AppContext, guildId: string, tournamentId: string): Promise<{ csv: string; json: string } | null> {
+  const directory = context.config.TOURNAMENT_FILES_DIR;
+  if (!directory) return null;
+  const snapshot = await tournamentSnapshot(context.db, guildId, tournamentId);
+  const files = tournamentFilePaths(directory, guildId, { id: tournamentId, name: snapshot.tournament.name });
   await mkdir(path.dirname(files.csv), { recursive: true });
-  await writeAtomic(files.json, JSON.stringify(snap, null, 2));
-  await writeAtomic(files.csv, snapshotToCsv(snap));
+  await writeAtomic(files.json, JSON.stringify(snapshot, null, 2));
+  await writeAtomic(files.csv, snapshotToCsv(snapshot));
   return files;
 }
 
 /** Everything to do after a tournament changed: public card + files. Never throws. */
-export async function tournamentChanged(ctx: AppContext, guildId: string, tournamentId: string): Promise<void> {
-  await refreshTournamentInfo(ctx, tournamentId);
-  await writeTournamentFiles(ctx, guildId, tournamentId).catch((e: unknown) => ctx.logger.warn({ err: e, tournamentId }, 'tournament files not written'));
+export async function tournamentChanged(context: AppContext, guildId: string, tournamentId: string): Promise<void> {
+  await refreshTournamentInfo(context, tournamentId);
+  await writeTournamentFiles(context, guildId, tournamentId).catch((error: unknown) => context.logger.warn({ err: error, tournamentId }, 'tournament files not written'));
 }
 
 /** Removes every tournament file of a guild (server reset, or 30 days after the bot left). */
-export async function deleteTournamentFiles(ctx: AppContext, guildId: string): Promise<void> {
-  const dir = ctx.config.TOURNAMENT_FILES_DIR;
-  if (!dir || !/^\d{5,25}$/.test(guildId)) return;
-  await rm(path.join(dir, guildId), { recursive: true, force: true }).catch((e: unknown) => ctx.logger.warn({ err: e, guildId }, 'tournament files not deleted'));
+export async function deleteTournamentFiles(context: AppContext, guildId: string): Promise<void> {
+  const directory = context.config.TOURNAMENT_FILES_DIR;
+  if (!directory || !/^\d{5,25}$/.test(guildId)) return;
+  await rm(path.join(directory, guildId), { recursive: true, force: true }).catch((error: unknown) => context.logger.warn({ err: error, guildId }, 'tournament files not deleted'));
 }

@@ -22,7 +22,7 @@ export interface Cs2Config {
 }
 
 export function readCs2Config(env: NodeJS.ProcessEnv): ConfigResult<Cs2Config> {
-  const r = readGameConfig(schema, env);
-  if (!r.ok) return r;
-  return { ok: true, value: { enabled: r.value.CS2_ENABLED, faceitApiKey: r.value.FACEIT_API_KEY, rateLimits: r.value.FACEIT_RATE_LIMITS } };
+  const result = readGameConfig(schema, env);
+  if (!result.ok) return result;
+  return { ok: true, value: { enabled: result.value.CS2_ENABLED, faceitApiKey: result.value.FACEIT_API_KEY, rateLimits: result.value.FACEIT_RATE_LIMITS } };
 }

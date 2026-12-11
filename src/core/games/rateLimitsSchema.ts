@@ -8,13 +8,13 @@ export function rateLimitsSchema(defaultValue: string) {
   return z
     .string()
     .default(defaultValue)
-    .transform((v, ctx) => {
-      const windows = v.split(',').map((part) => {
-        const [max, secs] = part.trim().split('/').map(Number);
-        return { max: max!, windowMs: secs! * 1000 };
+    .transform((value, context) => {
+      const windows = value.split(',').map((part) => {
+        const [max, seconds] = part.trim().split('/').map(Number);
+        return { max: max!, windowMs: seconds! * 1000 };
       });
-      if (windows.some((w) => !Number.isInteger(w.max) || w.max <= 0 || !(w.windowMs > 0))) {
-        ctx.addIssue({ code: 'custom', message: 'format attendu "20/1,100/120"' });
+      if (windows.some((rateWindow) => !Number.isInteger(rateWindow.max) || rateWindow.max <= 0 || !(rateWindow.windowMs > 0))) {
+        context.addIssue({ code: 'custom', message: 'format attendu "20/1,100/120"' });
         return z.NEVER;
       }
       return windows;

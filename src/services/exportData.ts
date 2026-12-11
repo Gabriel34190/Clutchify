@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.js';
+import type { DbOrTransaction } from '../db/client.js';
 import {
   auditLogs,
   awards,
@@ -25,7 +25,7 @@ export const GUILD_EXPORT_VERSION = 1;
  * Every row of a server, as plain JSON, for reading or archiving outside the bot.
  * Images are listed without their bytes (kind and size only) to keep the file small.
  */
-export async function exportGuildData(db: DbOrTx, guildId: string) {
+export async function exportGuildData(db: DbOrTransaction, guildId: string) {
   const [guild] = await db.select().from(guilds).where(eq(guilds.id, guildId));
   const images = await db
     .select({ id: media.id, kind: media.kind, mime: media.mime, width: media.width, height: media.height, createdAt: media.createdAt, data: media.data })

@@ -13,13 +13,13 @@ export const counterStrike2: GameModuleDefinition = {
   id: 'counter-strike-2',
   name: 'Counter-Strike 2',
   setup(env) {
-    const cfg = readCs2Config(env);
-    if (!cfg.ok) return { status: 'disabled', reason: `configuration invalide (${cfg.reason})` };
-    if (!cfg.value.enabled) return { status: 'disabled', reason: 'CS2_ENABLED=false' };
-    if (!cfg.value.faceitApiKey) return { status: 'disabled', reason: 'FACEIT_API_KEY manquante' };
+    const config = readCs2Config(env);
+    if (!config.ok) return { status: 'disabled', reason: `configuration invalide (${config.reason})` };
+    if (!config.value.enabled) return { status: 'disabled', reason: 'CS2_ENABLED=false' };
+    if (!config.value.faceitApiKey) return { status: 'disabled', reason: 'FACEIT_API_KEY manquante' };
 
     const log = logger.child({ game: 'counter-strike-2' });
-    const service = new Cs2StatsService(new FaceitClient({ apiKey: cfg.value.faceitApiKey, rateLimits: cfg.value.rateLimits }), log);
+    const service = new Cs2StatsService(new FaceitClient({ apiKey: config.value.faceitApiKey, rateLimits: config.value.rateLimits }), log);
     return { status: 'enabled', commands: [createCs2Command(service)] };
   },
 };

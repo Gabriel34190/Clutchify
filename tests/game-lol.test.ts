@@ -21,9 +21,9 @@ function fakeFetch(routes: Route[], calls: string[] = []): typeof fetch {
     const url = String(input);
     calls.push(url);
     if (url.includes('riotgames.com')) expect((init?.headers as Record<string, string>)['X-Riot-Token']).toBe('RGAPI-test');
-    const r = routes.find(([re]) => re.test(url));
-    if (!r) return new Response('{}', { status: 404 });
-    return new Response(JSON.stringify(r[2]), { status: r[1], headers: { 'content-type': 'application/json' } });
+    const route = routes.find(([pattern]) => pattern.test(url));
+    if (!route) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify(route[2]), { status: route[1], headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 }
 
@@ -50,8 +50,8 @@ describe('LoL utils', () => {
     expect(rankName({ tier: 'CHALLENGER', rank: 'I' })).toBe('Challenger');
   });
   it('reads its own configuration', () => {
-    const c = readLolConfig({ RIOT_API_KEY: ' k ', LOL_DEFAULT_PLATFORM: 'NA1', RIOT_RATE_LIMITS: '500/10,30000/600' });
-    expect(c).toEqual({ ok: true, value: { enabled: true, apiKey: 'k', defaultPlatform: 'na1', rateLimits: [{ max: 500, windowMs: 10_000 }, { max: 30000, windowMs: 600_000 }] } });
+    const config = readLolConfig({ RIOT_API_KEY: ' k ', LOL_DEFAULT_PLATFORM: 'NA1', RIOT_RATE_LIMITS: '500/10,30000/600' });
+    expect(config).toEqual({ ok: true, value: { enabled: true, apiKey: 'k', defaultPlatform: 'na1', rateLimits: [{ max: 500, windowMs: 10_000 }, { max: 30000, windowMs: 600_000 }] } });
     expect(readLolConfig({ LOL_DEFAULT_PLATFORM: 'mars' }).ok).toBe(false);
   });
 });
@@ -60,8 +60,8 @@ describe('LoL module', () => {
   it('is disabled without a key, enabled with one', () => {
     expect(leagueOfLegends.setup({})).toMatchObject({ status: 'disabled', reason: 'RIOT_API_KEY manquante' });
     expect(leagueOfLegends.setup({ RIOT_API_KEY: 'k', LOL_ENABLED: 'false' })).toMatchObject({ status: 'disabled' });
-    const on = leagueOfLegends.setup({ RIOT_API_KEY: 'k' });
-    expect(on.status).toBe('enabled');
+    const enabledModule = leagueOfLegends.setup({ RIOT_API_KEY: 'k' });
+    expect(enabledModule.status).toBe('enabled');
   });
 
   it('has a valid command definition', () => {
@@ -72,7 +72,7 @@ describe('LoL module', () => {
 
   it('builds ranked and mastery stats from the API', async () => {
     const calls: string[] = [];
-    const svc = service(
+    const statsService = service(
       [
         ACCOUNT,
         SUMMONER,
@@ -84,25 +84,25 @@ describe('LoL module', () => {
       ],
       calls,
     );
-    const s = await svc.getPlayerStats({ gameName: 'Some One', tagLine: 'EUW' }, 'euw1');
-    expect(s.player).toMatchObject({ name: 'Some One#EUW', level: 312, avatarUrl: 'https://ddragon.leagueoflegends.com/cdn/15.24.1/img/profileicon/29.png' });
-    expect(s.rank).toEqual({ label: 'Or II (Solo/Duo)', detail: '45 LP' });
-    expect(s.sections.map((x) => x.title)).toEqual(['Classé Solo/Duo', 'Classé Flex', 'Meilleurs champions (maîtrise)']);
-    expect(s.sections[0]!.lines.find((l) => l.label === 'Taux de victoire')?.value).toBe('60 %');
-    expect(s.sections[2]!.lines.map((l) => l.label)).toEqual(['Ahri', 'Champion n°999']);
-    expect(s.source.official).toBe(true);
+    const stats = await statsService.getPlayerStats({ gameName: 'Some One', tagLine: 'EUW' }, 'euw1');
+    expect(stats.player).toMatchObject({ name: 'Some One#EUW', level: 312, avatarUrl: 'https://ddragon.leagueoflegends.com/cdn/15.24.1/img/profileicon/29.png' });
+    expect(stats.rank).toEqual({ label: 'Or II (Solo/Duo)', detail: '45 LP' });
+    expect(stats.sections.map((section) => section.title)).toEqual(['Classé Solo/Duo', 'Classé Flex', 'Meilleurs champions (maîtrise)']);
+    expect(stats.sections[0]!.lines.find((line) => line.label === 'Taux de victoire')?.value).toBe('60 %');
+    expect(stats.sections[2]!.lines.map((line) => line.label)).toEqual(['Ahri', 'Champion n°999']);
+    expect(stats.source.official).toBe(true);
 
     // Second call within the TTL comes from the cache.
     const before = calls.length;
-    await svc.getPlayerStats({ gameName: 'some one', tagLine: 'euw' }, 'euw1');
+    await statsService.getPlayerStats({ gameName: 'some one', tagLine: 'euw' }, 'euw1');
     expect(calls.length).toBe(before);
   });
 
   it('shows an unranked player without inventing a rank, even if mastery fails', async () => {
-    const svc = service([ACCOUNT, SUMMONER, [/entries\/by-puuid\/P1$/, 200, []], [/champion-masteries/, 503, {}]]);
-    const s = await svc.getPlayerStats({ gameName: 'Some One', tagLine: 'EUW' }, 'euw1');
-    expect(s.rank?.label).toMatch(/Non classé/);
-    expect(s.sections).toEqual([]);
+    const statsService = service([ACCOUNT, SUMMONER, [/entries\/by-puuid\/P1$/, 200, []], [/champion-masteries/, 503, {}]]);
+    const stats = await statsService.getPlayerStats({ gameName: 'Some One', tagLine: 'EUW' }, 'euw1');
+    expect(stats.rank?.label).toMatch(/Non classé/);
+    expect(stats.sections).toEqual([]);
   });
 
   it('maps Riot errors', async () => {

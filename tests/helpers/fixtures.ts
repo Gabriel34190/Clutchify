@@ -19,11 +19,11 @@ export async function makeTeam(db: Db, name: string, extra = 1, game = 'Valorant
   await registerPlayer(db, actor(captainId), { competitiveName: `${name}-cap` });
   const team = await createTeam(db, actor(captainId), { name, game });
   const players: string[] = [captainId];
-  for (let i = 1; i <= extra; i++) {
-    const uid = String(base + BigInt(i));
-    await registerPlayer(db, actor(uid), { competitiveName: `${name}-p${i}` });
-    await addMember(db, actor(captainId), team.id, uid, 'player');
-    players.push(uid);
+  for (let index = 1; index <= extra; index++) {
+    const userId = String(base + BigInt(index));
+    await registerPlayer(db, actor(userId), { competitiveName: `${name}-p${index}` });
+    await addMember(db, actor(captainId), team.id, userId, 'player');
+    players.push(userId);
   }
   return { team, captainId, players };
 }

@@ -6,20 +6,20 @@ import { logger } from '../src/lib/logger.js';
 import { createTestDb } from './helpers/db.js';
 import { GUILD, makeTeam } from './helpers/fixtures.js';
 
-let h: DbHandle;
+let testDb: DbHandle;
 let base: string;
 let server: ReturnType<typeof createApiServer>;
 const TOKEN = 'test-token-0123456789';
 
 beforeAll(async () => {
-  h = await createTestDb();
-  server = createApiServer({ db: h.db, token: TOKEN, logger });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  testDb = await createTestDb();
+  server = createApiServer({ db: testDb.db, token: TOKEN, logger });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(async () => {
   server.close();
-  await h.close();
+  await testDb.close();
 });
 
 const get = (path: string, token = TOKEN) => fetch(base + path, { headers: { authorization: `Bearer ${token}` } });
@@ -34,9 +34,9 @@ describe('HTTP API', () => {
   });
 
   it('returns guild-scoped data', async () => {
-    const { team, captainId } = await makeTeam(h.db, 'ApiTeam', 1);
+    const { team, captainId } = await makeTeam(testDb.db, 'ApiTeam', 1);
     const list = await body(`/v1/guilds/${GUILD}/teams`);
-    expect(list.data.map((t: { name: string }) => t.name)).toContain('ApiTeam');
+    expect(list.data.map((team: { name: string }) => team.name)).toContain('ApiTeam');
     const detail = await body(`/v1/guilds/${GUILD}/teams/${team.id}`);
     expect(detail.data.roster).toHaveLength(2);
     expect((await get(`/v1/guilds/100000000000000777/teams/${team.id}`)).status).toBe(404);
