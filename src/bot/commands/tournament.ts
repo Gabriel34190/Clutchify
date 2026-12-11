@@ -56,6 +56,7 @@ import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
 import { sendReportOutcome } from '../views/matchReport.js';
 import { openRoundPicker } from '../views/roundScorePanel.js';
 import { buildStylePanel } from '../views/bracketStylePanel.js';
+import { buildOrganizerRegistration } from '../views/organizerRegistration.js';
 import { announceTournamentStart, autoStartIfFull, buildStartConfirmation, seedingFromCode } from '../tournamentStart.js';
 import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
@@ -503,6 +504,11 @@ export const tournamentComponents: ComponentHandler = {
       }
       case 'reg': {
         const tournament = await requireTournament(context.db, actor.guildId, args[0]!);
+        // Organizers register any team, several at once, without its captain.
+        if (isOrganizer(actor)) {
+          await reply(interaction, { ephemeral: true, ...(await buildOrganizerRegistration(context, tournament)) });
+          return;
+        }
         const teams = (await manageableTeams(context.db, actor)).filter((team) => team.game.toLowerCase() === tournament.game.toLowerCase());
         if (teams.length === 0) throw new UserError(`Tu ne gères aucune équipe ${tournament.game} (capitaine ou manager requis).`);
         if (teams.length === 1) {

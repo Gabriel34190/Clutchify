@@ -40,7 +40,7 @@ export function reportScoreButton(tournamentId: string): ButtonBuilder {
 export function tournamentButtons(tournament: Tournament) {
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (tournament.status === 'registration') {
-    row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'reg', tournament.id)).setLabel('Inscrire mon équipe').setEmoji('✍️').setStyle(ButtonStyle.Success));
+    row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'reg', tournament.id)).setLabel('Inscrire une équipe').setEmoji('✍️').setStyle(ButtonStyle.Success));
   }
   row.addComponents(
     new ButtonBuilder().setCustomId(customId('tn', 'teams', tournament.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
