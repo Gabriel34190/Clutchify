@@ -9,11 +9,13 @@ import { playerCommand } from './commands/player.js';
 import { privacyCommand, privacyComponents } from './commands/privacy.js';
 import { setupCommand, setupComponents } from './commands/setup.js';
 import { teamCommand, teamComponents } from './commands/team.js';
+import { bracketStyleComponents } from './views/bracketStylePanel.js';
 import { liveComponents, matchReportComponents, mvpComponents, tournamentCommand, tournamentComponents } from './commands/tournament.js';
 import { loadGameModules } from '../core/games/registry.js';
 import { GAME_MODULES } from '../games/index.js';
 import type { ComponentHandler, SlashCommand } from './types.js';
 import { cardComponents } from './views/cardShare.js';
+import { roundScoreComponents } from './views/roundScorePanel.js';
 
 /** Game stats modules (src/games): only the enabled ones register commands. */
 export const GAMES = loadGameModules(GAME_MODULES);
@@ -43,6 +45,8 @@ export const COMPONENTS: ComponentHandler[] = [
   tournamentComponents,
   matchReportComponents,
   liveComponents,
+  roundScoreComponents,
+  bracketStyleComponents,
   mvpComponents,
   eventComponents,
   privacyComponents,

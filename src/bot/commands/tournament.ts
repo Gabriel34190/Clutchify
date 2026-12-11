@@ -12,7 +12,7 @@ import {
 import type { Guild, Match, Tournament, TournamentFormat } from '../../db/schema.js';
 import { isAppError, PermissionError, UserError } from '../../lib/errors.js';
 import { parseUserDate } from '../../lib/time.js';
-import { colorToHex, parseColor } from '../../lib/validation.js';
+import { parseColor } from '../../lib/validation.js';
 import { BRACKET_THEMES, bracketTheme } from '../../cards/bracketThemes.js';
 import { isOrganizer } from '../../services/permissions.js';
 import { findTeam, manageableTeams, requireTeam } from '../../services/teams.js';
@@ -44,7 +44,7 @@ import {
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
 import { announce, logToGuild, readAttachmentText, saveAttachment } from '../discord.js';
-import { reply } from '../respond.js';
+import { reply, replyPrivate } from '../respond.js';
 import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
@@ -53,7 +53,10 @@ import { importTournament, parseTournamentFile, snapshotToCsv, tournamentSnapsho
 import { castVote, closeMvpPoll, getPoll, latestTournamentPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
 import { announceMvp, buildPollMessage } from '../views/mvpView.js';
 import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
-import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
+import { sendReportOutcome } from '../views/matchReport.js';
+import { openRoundPicker } from '../views/roundScorePanel.js';
+import { buildStylePanel } from '../views/bracketStylePanel.js';
+import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((format) => ({ name: FORMAT_LABELS[format], value: format }));
 const bestOfChoices = [1, 3, 5, 7].map((bestOf) => ({ name: `Bo${bestOf}`, value: bestOf }));
@@ -145,11 +148,11 @@ const data = new SlashCommandBuilder()
   .addSubcommand((subcommand) =>
     subcommand
       .setName('result')
-      .setDescription('Déclarer un score (capitaines / organisateurs)')
+      .setDescription('Déclarer un score : manche par manche, ou en tapant le score (capitaines / organisateurs)')
       .addStringOption((option) => option.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
       .addStringOption((option) => option.setName('match').setDescription('Match').setRequired(true).setAutocomplete(true))
-      .addIntegerOption((option) => option.setName('score1').setDescription('Score de l’équipe 1 (à gauche)').setRequired(true).setMinValue(0).setMaxValue(99))
-      .addIntegerOption((option) => option.setName('score2').setDescription('Score de l’équipe 2 (à droite)').setRequired(true).setMinValue(0).setMaxValue(99)),
+      .addIntegerOption((option) => option.setName('score1').setDescription('Score de l’équipe 1 (vide = choisir le vainqueur de chaque manche)').setMinValue(0).setMaxValue(99))
+      .addIntegerOption((option) => option.setName('score2').setDescription('Score de l’équipe 2 (vide = choisir le vainqueur de chaque manche)').setMinValue(0).setMaxValue(99)),
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -228,13 +231,6 @@ function entriesView(tournament: Tournament, pending: EntryWithTeam[]) {
   return { embeds: [embed], components: rows };
 }
 
-export function reportButtons(match: Match) {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(customId('mt', 'ok', match.id)).setLabel('Confirmer le score').setEmoji('✅').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(customId('mt', 'no', match.id)).setLabel('Contester').setEmoji('⚠️').setStyle(ButtonStyle.Danger),
-  );
-}
-
 async function notifyPendingEntry(context: AppContext, guildSettings: Guild, tournament: Tournament, entry: EntryWithTeam) {
   await logToGuild(context, guildSettings, {
     embeds: [infoEmbed('📝 Nouvelle inscription', `**${entry.team.name}** demande à participer à **${tournament.name}** (par <@${entry.registeredBy}>).`)],
@@ -282,6 +278,10 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
       const info = await buildTournamentInfo(context, tournament);
       await reply(interaction, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Lance-le avec \`/tournament start\` quand les équipes sont validées.`, ...info, components: [tournamentButtons(tournament)] });
       await trackInfoMessage(context, tournament, await interaction.fetchReply());
+      // No style picked at creation: offer the picker right away (private to the organizer).
+      if (!interaction.options.getString('bracket_theme') && !interaction.options.getString('bracket_color')) {
+        await interaction.followUp({ flags: MessageFlags.Ephemeral, content: '🎨 Choisis le style du bracket (modifiable plus tard avec `/tournament style`) :', ...(await buildStylePanel(context, tournament)) });
+      }
       return;
     }
     case 'list': {
@@ -397,17 +397,8 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
         backgroundMediaId: backgroundMediaId ?? (interaction.options.getBoolean('remove_background') ? null : undefined),
         logoMediaId: logo,
       });
-      const theme = bracketTheme(tournament.bracketTheme);
-      const lines = [
-        `Thème : **${theme.label}**${tournament.bracketColor !== null ? ` · couleur perso \`${colorToHex(tournament.bracketColor)}\`` : ''}`,
-        `Néon : **${tournament.bracketNeon ? 'activé' : 'désactivé'}** · Fond : **${tournament.bracketBgMediaId ? 'image perso' : 'dégradé du thème'}**`,
-        'Les logos des équipes s’affichent automatiquement (`/team edit`), et le champion reçoit sa couronne à la fin.',
-      ];
-      const preview = await buildBracketPreview(context, tournament);
-      const embed = brandEmbed(tournament.bracketColor ?? parseColor(theme.accent)).setTitle(`🎨 Style du bracket — ${tournament.name}`).setDescription(lines.join('\n'));
-      if (preview) embed.setImage('attachment://bracket.png');
-      else embed.setFooter({ text: 'Ce format se joue en classement : le style s’applique aux playoffs éventuels.' });
-      await reply(interaction, { embeds: [embed], files: preview ? [preview] : [] });
+      // Options typed in the command are applied first, then the interactive panel takes over.
+      await reply(interaction, await buildStylePanel(context, tournament));
       await tournamentChanged(context, actor.guildId, tournament.id);
       return;
     }
@@ -434,23 +425,16 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
       const matchId = interaction.options.getString('match', true);
       const match = await getMatch(context.db, actor.guildId, matchId);
       if (match.tournamentId !== tournament.id) throw new UserError('Ce match n’appartient pas à ce tournoi.');
-      const result = await reportResult(context.db, actor, match.id, interaction.options.getInteger('score1', true), interaction.options.getInteger('score2', true));
-      const names = await teamNames(context.db, [match.team1Id, match.team2Id]);
-      if (result.status === 'validated') {
-        await reply(interaction, { embeds: [successEmbed('Résultat validé', matchLine(result.progress.match, names))] });
-        await announceProgress(context, guild, await requireTournament(context.db, actor.guildId, tournament.id), result.progress);
-      } else if (result.status === 'reported') {
-        const opponentTeam = result.match.reportedByTeamId === match.team1Id ? match.team2Id : match.team1Id;
-        await reply(interaction, { embeds: [successEmbed('Score déclaré', `${matchLine(result.match, names)}\nL’équipe adverse doit confirmer.`)] });
-        await interaction.followUp({
-          content: `📝 Score déclaré par <@${interaction.user.id}> pour **${tournament.name}**. Capitaine de **${names.get(opponentTeam!)?.name ?? 'l’adversaire'}**, confirme ou conteste :`,
-          embeds: [brandEmbed().setDescription(matchLine(result.match, names))],
-          components: [reportButtons(result.match)],
-        });
-      } else {
-        await reply(interaction, { embeds: [warningEmbed('Scores contradictoires', `Ton score ne correspond pas à celui déclaré par l’adversaire (${result.match.reportedScore1} – ${result.match.reportedScore2}). Un organisateur doit trancher avec \`/tournament result\`.`)] });
-        await logToGuild(context, guild, { embeds: [warningEmbed('Litige de score', `Match #${match.number} de **${tournament.name}** : déclarations contradictoires. Validez le bon score avec \`/tournament result\`.`)] });
+      const score1 = interaction.options.getInteger('score1');
+      const score2 = interaction.options.getInteger('score2');
+      // No score typed: pick the winner of each round instead (private picker).
+      if (score1 === null && score2 === null) {
+        await replyPrivate(interaction, await openRoundPicker(context, actor, match));
+        return;
       }
+      if (score1 === null || score2 === null) throw new UserError('Indique les deux scores, ou aucun pour choisir le vainqueur de chaque manche.');
+      const result = await reportResult(context.db, actor, match.id, score1, score2);
+      await sendReportOutcome(context, interaction, guild, tournament, match, result);
       return;
     }
     case 'forfeit': {
