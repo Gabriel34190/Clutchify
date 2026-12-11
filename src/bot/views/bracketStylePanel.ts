@@ -2,7 +2,8 @@
  * File: bracketStylePanel.ts
  * Description: Interactive panel to pick the bracket look from Discord (no options to type).
  * Responsibilities:
- * - Build the panel: theme select menu, neon toggle, custom colour, background removal, live preview.
+ * - Build the panel: theme select menu, neon toggle, custom colour, background removal, live preview,
+ *   plus "register teams" (during registration) and "done" (closes the panel).
  * - Handle its components (prefix `bs`): every click saves the style and redraws the preview.
  * Interactions: updateBracketStyle (service), buildBracketPreview (image), tournamentChanged (public card refresh).
  */
@@ -88,10 +89,17 @@ export async function buildStylePanel(context: AppContext, tournament: Tournamen
     new ButtonBuilder().setCustomId(customId(PREFIX, 'reset', tournament.id)).setLabel('Couleur du thème').setEmoji('↩️').setStyle(ButtonStyle.Secondary).setDisabled(!customColor),
     new ButtonBuilder().setCustomId(customId(PREFIX, 'nobg', tournament.id)).setLabel('Retirer le fond').setEmoji('🖼️').setStyle(ButtonStyle.Danger).setDisabled(!tournament.bracketBgMediaId),
   ];
+  // The panel sits right under the tournament card and can push it off screen: offer the next
+  // step (registering teams) here too, and a way to close the panel.
+  const nextSteps = new ActionRowBuilder<ButtonBuilder>();
+  if (tournament.status === 'registration') {
+    nextSteps.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'reg', tournament.id)).setLabel('Inscrire des équipes').setEmoji('✍️').setStyle(ButtonStyle.Success));
+  }
+  nextSteps.addComponents(new ButtonBuilder().setCustomId(customId(PREFIX, 'done', tournament.id)).setLabel('Terminé').setEmoji('✅').setStyle(ButtonStyle.Secondary));
   return {
     embeds: [embed],
     files: preview ? [preview] : [],
-    components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(themeMenu), new ActionRowBuilder<ButtonBuilder>().addComponents(buttons)],
+    components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(themeMenu), new ActionRowBuilder<ButtonBuilder>().addComponents(buttons), nextSteps],
   };
 }
 
@@ -117,6 +125,13 @@ export const bracketStyleComponents: ComponentHandler = {
     const { actor } = await actorFrom(context, interaction);
     if (!isOrganizer(actor)) throw new PermissionError('Seuls les organisateurs personnalisent le bracket.');
     const tournament = await requireTournament(context.db, actor.guildId, args[0]!);
+
+    // Close the panel: the style is already saved at every click.
+    if (action === 'done' && interaction.isButton()) {
+      await interaction.deferUpdate();
+      await interaction.deleteReply().catch(() => interaction.editReply({ content: '✅ Style enregistré.', embeds: [], components: [], attachments: [] }));
+      return;
+    }
 
     // Opening the colour modal must be the first response: no defer before it.
     if (action === 'color') {
