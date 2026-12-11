@@ -227,6 +227,8 @@ export const tournaments = pgTable(
     requirements: text('requirements'),
     bestOf: integer('best_of').notNull().default(1),
     finalBestOf: integer('final_best_of'),
+    /** Points needed to win a round (null: rounds are reported by clicking the winner only). */
+    roundPoints: integer('round_points'),
     swissRounds: integer('swiss_rounds'),
     groupCount: integer('group_count'),
     advancePerGroup: integer('advance_per_group'),
@@ -308,6 +310,9 @@ export const matches = pgTable(
     reportedScore1: integer('reported_score1'),
     reportedScore2: integer('reported_score2'),
     reportedAt: timestampColumn('reported_at'),
+    /** Points of every round, when the match was reported point by point (validated / awaiting confirmation). */
+    roundScores: jsonb('round_scores').$type<RoundPoints[]>(),
+    reportedRoundScores: jsonb('reported_round_scores').$type<RoundPoints[]>(),
     validatedBy: text('validated_by'),
     mvpPlayerId: uuid('mvp_player_id').references(() => players.id, { onDelete: 'set null' }),
     scheduledAt: timestampColumn('scheduled_at'),
@@ -495,6 +500,12 @@ export type Tournament = typeof tournaments.$inferSelect;
 export type TournamentFormat = (typeof tournamentFormatEnum.enumValues)[number];
 export type TournamentEntry = typeof tournamentEntries.$inferSelect;
 export type Match = typeof matches.$inferSelect;
+/** Points of one round and the team that won it (1 or 2; set by hand when time runs out). */
+export interface RoundPoints {
+  points1: number;
+  points2: number;
+  winner: 1 | 2;
+}
 export type NewMatch = typeof matches.$inferInsert;
 export type MatchStage = (typeof matchStageEnum.enumValues)[number];
 export type GuildEvent = typeof events.$inferSelect;

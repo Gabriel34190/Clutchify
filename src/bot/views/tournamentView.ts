@@ -92,7 +92,7 @@ export async function buildTournamentInfo(context: AppContext, tournament: Tourn
       field('Statut', STATUS_LABELS[tournament.status]),
       field('Jeu', tournament.game),
       field('Format', `${FORMAT_LABELS[tournament.format]}${tournament.format === 'swiss' && tournament.swissRounds ? ` · ${tournament.swissRounds} rondes` : ''}${tournament.groupCount && (tournament.format === 'group_stage' || tournament.format === 'groups_playoffs') ? ` · ${tournament.groupCount} groupes${tournament.advancePerGroup ? `, ${tournament.advancePerGroup} qualifiés/groupe` : ''}` : ''}`),
-      field('Matchs', `Bo${tournament.bestOf}${tournament.finalBestOf ? ` · finale Bo${tournament.finalBestOf}` : ''}`),
+      field('Matchs', `Bo${tournament.bestOf}${tournament.finalBestOf ? ` · finale Bo${tournament.finalBestOf}` : ''}${tournament.roundPoints ? ` · manches en ${tournament.roundPoints} pts` : ''}`),
       field('Équipes', `${approved.length}/${tournament.maxTeams}${entries.length > approved.length ? ` (+${entries.length - approved.length} en attente)` : ''}`),
       field('Début', tournament.startsAt ? `${discordTime(tournament.startsAt, 'F')} (${discordTime(tournament.startsAt, 'R')})` : 'À annoncer'),
       field('ID', `\`${tournament.id.slice(0, 8)}\``),

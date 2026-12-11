@@ -93,6 +93,7 @@ const data = new SlashCommandBuilder()
       .addStringOption((option) => option.setName('starts_at').setDescription('Début : JJ/MM/AAAA HH:MM (heure du serveur)'))
       .addIntegerOption((option) => option.setName('best_of').setDescription('Format des matchs').addChoices(...bestOfChoices))
       .addIntegerOption((option) => option.setName('final_best_of').setDescription('Format de la finale').addChoices(...bestOfChoices))
+      .addIntegerOption((option) => option.setName('round_points').setDescription('Manches en X points : on compte les points (+1) et la manche se gagne à X. Vide = clic').setMinValue(1).setMaxValue(99))
       .addIntegerOption((option) => option.setName('min_roster').setDescription('Effectif minimum par équipe').setMinValue(1).setMaxValue(20))
       .addStringOption((option) => option.setName('description').setDescription('Description').setMaxLength(1000))
       .addStringOption((option) => option.setName('requirements').setDescription('Conditions de participation').setMaxLength(500))
@@ -261,6 +262,7 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
         startsAt,
         bestOf: interaction.options.getInteger('best_of') ?? 1,
         finalBestOf: interaction.options.getInteger('final_best_of'),
+        roundPoints: interaction.options.getInteger('round_points'),
         minRosterSize: interaction.options.getInteger('min_roster') ?? 1,
         description: interaction.options.getString('description'),
         requirements: interaction.options.getString('requirements'),
