@@ -12,7 +12,7 @@ import {
 import type { Guild, Match, Tournament, TournamentFormat } from '../../db/schema.js';
 import { isAppError, PermissionError, UserError } from '../../lib/errors.js';
 import { parseUserDate } from '../../lib/time.js';
-import { colorToHex, parseColor } from '../../lib/validation.js';
+import { parseColor } from '../../lib/validation.js';
 import { BRACKET_THEMES, bracketTheme } from '../../cards/bracketThemes.js';
 import { isOrganizer } from '../../services/permissions.js';
 import { findTeam, manageableTeams, requireTeam } from '../../services/teams.js';
@@ -53,7 +53,8 @@ import { importTournament, parseTournamentFile, snapshotToCsv, tournamentSnapsho
 import { castVote, closeMvpPoll, getPoll, latestTournamentPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
 import { announceMvp, buildPollMessage } from '../views/mvpView.js';
 import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
-import { announceProgress, buildBracketPreview, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
+import { buildStylePanel } from '../views/bracketStylePanel.js';
+import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((format) => ({ name: FORMAT_LABELS[format], value: format }));
 const bestOfChoices = [1, 3, 5, 7].map((bestOf) => ({ name: `Bo${bestOf}`, value: bestOf }));
@@ -282,6 +283,10 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
       const info = await buildTournamentInfo(context, tournament);
       await reply(interaction, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Lance-le avec \`/tournament start\` quand les équipes sont validées.`, ...info, components: [tournamentButtons(tournament)] });
       await trackInfoMessage(context, tournament, await interaction.fetchReply());
+      // No style picked at creation: offer the picker right away (private to the organizer).
+      if (!interaction.options.getString('bracket_theme') && !interaction.options.getString('bracket_color')) {
+        await interaction.followUp({ flags: MessageFlags.Ephemeral, content: '🎨 Choisis le style du bracket (modifiable plus tard avec `/tournament style`) :', ...(await buildStylePanel(context, tournament)) });
+      }
       return;
     }
     case 'list': {
@@ -397,17 +402,8 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
         backgroundMediaId: backgroundMediaId ?? (interaction.options.getBoolean('remove_background') ? null : undefined),
         logoMediaId: logo,
       });
-      const theme = bracketTheme(tournament.bracketTheme);
-      const lines = [
-        `Thème : **${theme.label}**${tournament.bracketColor !== null ? ` · couleur perso \`${colorToHex(tournament.bracketColor)}\`` : ''}`,
-        `Néon : **${tournament.bracketNeon ? 'activé' : 'désactivé'}** · Fond : **${tournament.bracketBgMediaId ? 'image perso' : 'dégradé du thème'}**`,
-        'Les logos des équipes s’affichent automatiquement (`/team edit`), et le champion reçoit sa couronne à la fin.',
-      ];
-      const preview = await buildBracketPreview(context, tournament);
-      const embed = brandEmbed(tournament.bracketColor ?? parseColor(theme.accent)).setTitle(`🎨 Style du bracket — ${tournament.name}`).setDescription(lines.join('\n'));
-      if (preview) embed.setImage('attachment://bracket.png');
-      else embed.setFooter({ text: 'Ce format se joue en classement : le style s’applique aux playoffs éventuels.' });
-      await reply(interaction, { embeds: [embed], files: preview ? [preview] : [] });
+      // Options typed in the command are applied first, then the interactive panel takes over.
+      await reply(interaction, await buildStylePanel(context, tournament));
       await tournamentChanged(context, actor.guildId, tournament.id);
       return;
     }
