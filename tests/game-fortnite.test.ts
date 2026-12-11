@@ -1,3 +1,10 @@
+/**
+ * File: game-fortnite.test.ts
+ * Description: Tests of the Fortnite stats module.
+ * Responsibilities:
+ * - Check module activation, normalisation of fortnite-api.com responses and error mapping.
+ * fortnite-api.com is never called: fixtures follow its BR stats v2 model.
+ */
 import { describe, expect, it } from 'vitest';
 import { GameUnavailableError, PlayerNotFoundError, StatsUnavailableError } from '../src/core/games/errors.js';
 import { FortniteApiClient } from '../src/games/fortnite/api/fortniteApiClient.js';
@@ -16,7 +23,7 @@ function service(status: number, body: unknown, calls: string[] = []) {
   return new FortniteStatsService(new FortniteApiClient({ apiKey: 'fn-key', rateLimits: [{ max: 100, windowMs: 1000 }], fetchImpl }), logger);
 }
 
-const q = { name: 'Ninja', accountType: 'epic' as const, timeWindow: 'lifetime' as const };
+const query = { name: 'Ninja', accountType: 'epic' as const, timeWindow: 'lifetime' as const };
 const STATS = {
   status: 200,
   data: {
@@ -46,19 +53,19 @@ describe('Fortnite module', () => {
 
   it('shows the stats returned, flagged as unofficial', async () => {
     const calls: string[] = [];
-    const s = await service(200, STATS, calls).getPlayerStats(q);
+    const stats = await service(200, STATS, calls).getPlayerStats(query);
     expect(calls[0]).toBe('https://fortnite-api.com/v2/stats/br/v2?name=Ninja&accountType=epic&timeWindow=lifetime');
-    expect(s.player.subtitle).toContain('niveau 87');
-    expect(s.sections.map((x) => x.title)).toEqual(['Carrière', 'Solo', 'Section']);
-    const lines = Object.fromEntries(s.sections[0]!.lines.map((l) => [l.label, l.value]));
+    expect(stats.player.subtitle).toContain('niveau 87');
+    expect(stats.sections.map((section) => section.title)).toEqual(['Carrière', 'Solo', 'Section']);
+    const lines = Object.fromEntries(stats.sections[0]!.lines.map((line) => [line.label, line.value]));
     expect(lines['Taux de victoire']).toBe('5 %');
     expect(lines['K/D']).toBe('4,21');
-    expect(s.source.official).toBe(false);
+    expect(stats.source.official).toBe(false);
   });
 
   it('distinguishes private stats from a bad key', async () => {
-    await expect(service(403, { status: 403, error: "the requested account's stats are not public" }).getPlayerStats(q)).rejects.toBeInstanceOf(StatsUnavailableError);
-    await expect(service(403, { status: 403, error: 'invalid api key' }).getPlayerStats(q)).rejects.toBeInstanceOf(GameUnavailableError);
-    await expect(service(404, { status: 404, error: 'the requested account does not exist' }).getPlayerStats(q)).rejects.toBeInstanceOf(PlayerNotFoundError);
+    await expect(service(403, { status: 403, error: "the requested account's stats are not public" }).getPlayerStats(query)).rejects.toBeInstanceOf(StatsUnavailableError);
+    await expect(service(403, { status: 403, error: 'invalid api key' }).getPlayerStats(query)).rejects.toBeInstanceOf(GameUnavailableError);
+    await expect(service(404, { status: 404, error: 'the requested account does not exist' }).getPlayerStats(query)).rejects.toBeInstanceOf(PlayerNotFoundError);
   });
 });

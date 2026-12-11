@@ -1,13 +1,21 @@
+/**
+ * File: stats.ts
+ * Description: Retrieval and normalisation of a Fortnite player's Battle Royale stats.
+ * Responsibilities:
+ * - Fetch the stats for the requested account type and time window.
+ * - Build the overall section and the Solo / Duo / Squad sections from returned values only.
+ * - Cache results for a few minutes.
+ */
 import { TtlCache } from '../../../core/cache/ttlCache.js';
-import { fmt } from '../../../core/games/statsEmbed.js';
+import { formatStat } from '../../../core/games/statsEmbed.js';
 import type { PlayerStats, StatsSection } from '../../../core/games/types.js';
 import type { Logger } from '../../../lib/logger.js';
 import type { AccountType, FortniteApiClient, TimeWindow } from '../api/fortniteApiClient.js';
-import type { FnStats } from '../api/types.js';
+import type { FortniteStatBlock } from '../api/types.js';
 import { GAME_NAME, toFortniteError } from '../errors.js';
 
 export const FORTNITE_COLOR = 0x9d4dbb;
-const TTL = 5 * 60 * 1000;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export interface FortniteQuery {
   name: string;
@@ -15,32 +23,39 @@ export interface FortniteQuery {
   timeWindow: TimeWindow;
 }
 
+type StatLine = { label: string; value: string };
+
 const PLATFORM_LABELS: Record<AccountType, string> = { epic: 'Epic Games', psn: 'PlayStation', xbl: 'Xbox' };
+const MODE_TITLES = [
+  ['solo', 'Solo'],
+  ['duo', 'Duo'],
+  ['squad', 'Section'],
+] as const;
 
-/** Win rate computed from wins / matches (both returned by the API), not estimated. */
-function winRate(s: FnStats): string | undefined {
-  return s.wins !== undefined && s.matches ? fmt.pct((s.wins / s.matches) * 100) : undefined;
+/** Win rate computed from wins / matches (both returned by the API), never estimated. */
+function winRate(block: FortniteStatBlock): string | undefined {
+  return block.wins !== undefined && block.matches ? formatStat.percent((block.wins / block.matches) * 100) : undefined;
 }
 
-function overallLines(s: FnStats): { label: string; value: string }[] {
-  const lines: { label: string; value: string }[] = [];
-  const add = (label: string, v: string | undefined) => v !== undefined && lines.push({ label, value: v });
-  add('Matchs', s.matches !== undefined ? fmt.int(s.matches) : undefined);
-  add('Victoires (Top 1)', s.wins !== undefined ? fmt.int(s.wins) : undefined);
-  add('Taux de victoire', winRate(s));
-  add('Éliminations', s.kills !== undefined ? fmt.int(s.kills) : undefined);
-  add('K/D', s.kd !== undefined ? fmt.dec(s.kd) : undefined);
-  add('Élim. / match', s.killsPerMatch !== undefined ? fmt.dec(s.killsPerMatch) : undefined);
-  add('Top 10', s.top10 !== undefined ? fmt.int(s.top10) : undefined);
-  add('Temps de jeu', s.minutesPlayed !== undefined ? fmt.hours(s.minutesPlayed) : undefined);
-  return lines;
+function overallLines(block: FortniteStatBlock): StatLine[] {
+  const candidates: [string, string | undefined][] = [
+    ['Matchs', block.matches !== undefined ? formatStat.integer(block.matches) : undefined],
+    ['Victoires (Top 1)', block.wins !== undefined ? formatStat.integer(block.wins) : undefined],
+    ['Taux de victoire', winRate(block)],
+    ['Éliminations', block.kills !== undefined ? formatStat.integer(block.kills) : undefined],
+    ['K/D', block.kd !== undefined ? formatStat.decimal(block.kd) : undefined],
+    ['Élim. / match', block.killsPerMatch !== undefined ? formatStat.decimal(block.killsPerMatch) : undefined],
+    ['Top 10', block.top10 !== undefined ? formatStat.integer(block.top10) : undefined],
+    ['Temps de jeu', block.minutesPlayed !== undefined ? formatStat.hours(block.minutesPlayed) : undefined],
+  ];
+  return candidates.flatMap(([label, value]) => (value === undefined ? [] : [{ label, value }]));
 }
 
-function modeLines(s: FnStats | null | undefined): { label: string; value: string }[] {
-  if (!s || !s.matches) return [];
+function modeLines(block: FortniteStatBlock | null | undefined): StatLine[] {
+  if (!block || !block.matches) return [];
   return [
-    { label: 'Victoires', value: `${fmt.int(s.wins ?? 0)} / ${fmt.int(s.matches)} matchs` },
-    ...(s.kd !== undefined ? [{ label: 'K/D', value: fmt.dec(s.kd) }] : []),
+    { label: 'Victoires', value: `${formatStat.integer(block.wins ?? 0)} / ${formatStat.integer(block.matches)} matchs` },
+    ...(block.kd !== undefined ? [{ label: 'K/D', value: formatStat.decimal(block.kd) }] : []),
   ];
 }
 
@@ -52,38 +67,27 @@ export class FortniteStatsService {
     private readonly log: Logger,
   ) {}
 
-  getPlayerStats(q: FortniteQuery): Promise<PlayerStats> {
-    const key = `${q.accountType}:${q.name.toLowerCase()}:${q.timeWindow}`;
-    return this.cache.getOrLoad(key, TTL, () => this.load(q)).catch((e) => Promise.reject(toFortniteError(e, this.log)));
+  getPlayerStats(query: FortniteQuery): Promise<PlayerStats> {
+    const cacheKey = `${query.accountType}:${query.name.toLowerCase()}:${query.timeWindow}`;
+    return this.cache.getOrLoad(cacheKey, CACHE_TTL_MS, () => this.load(query)).catch((error) => Promise.reject(toFortniteError(error, this.log)));
   }
 
-  private async load(q: FortniteQuery): Promise<PlayerStats> {
-    const data = await this.api.getBrStats(q.name, q.accountType, q.timeWindow);
-    const all = data.stats.all;
+  private async load(query: FortniteQuery): Promise<PlayerStats> {
+    const data = await this.api.getBrStats(query.name, query.accountType, query.timeWindow);
+    const allInputs = data.stats.all;
     const sections: StatsSection[] = [];
 
-    const overall = all?.overall ? overallLines(all.overall) : [];
-    if (overall.length) sections.push({ title: q.timeWindow === 'season' ? 'Saison en cours' : 'Carrière', lines: overall });
-    for (const [mode, title] of [
-      ['solo', 'Solo'],
-      ['duo', 'Duo'],
-      ['squad', 'Section'],
-    ] as const) {
-      const lines = modeLines(all?.[mode]);
+    const overall = allInputs?.overall ? overallLines(allInputs.overall) : [];
+    if (overall.length) sections.push({ title: query.timeWindow === 'season' ? 'Saison en cours' : 'Carrière', lines: overall });
+    for (const [mode, title] of MODE_TITLES) {
+      const lines = modeLines(allInputs?.[mode]);
       if (lines.length) sections.push({ title, lines, inline: true });
     }
 
+    const subtitleParts = [`Compte ${PLATFORM_LABELS[query.accountType]}`, data.battlePass ? `Passe de combat : niveau ${data.battlePass.level}` : undefined];
     return {
       game: { id: 'fortnite', name: GAME_NAME, color: FORTNITE_COLOR, emoji: '🪂' },
-      player: {
-        name: data.account.name,
-        subtitle: [
-          `Compte ${PLATFORM_LABELS[q.accountType]}`,
-          data.battlePass ? `Passe de combat : niveau ${data.battlePass.level}` : undefined,
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      },
+      player: { name: data.account.name, subtitle: subtitleParts.filter(Boolean).join(' · ') },
       sections,
       source: { name: 'fortnite-api.com', official: false },
     };
