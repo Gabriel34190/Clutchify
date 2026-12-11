@@ -41,6 +41,10 @@ export function tournamentButtons(tournament: Tournament) {
     new ButtonBuilder().setCustomId(customId('tn', 'teams', tournament.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(customId('tn', 'bracket', tournament.id)).setLabel(tournament.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(tournament.status === 'registration'),
   );
+  if (tournament.status === 'ongoing') {
+    // Opens the round-by-round score picker (roundScorePanel.ts).
+    row.addComponents(new ButtonBuilder().setCustomId(customId('rs', 'list', tournament.id)).setLabel('Déclarer un score').setEmoji('📝').setStyle(ButtonStyle.Success));
+  }
   if (tournament.status === 'ongoing' || tournament.status === 'completed') {
     row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'mvp', tournament.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Secondary));
   }

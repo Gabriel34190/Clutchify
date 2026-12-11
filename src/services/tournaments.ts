@@ -503,6 +503,11 @@ async function actorTeamInMatch(db: DbOrTransaction, actor: Actor, match: Match)
   return null;
 }
 
+/** Whether the actor may report this match's score (organizer, or captain/manager of one of the two teams). */
+export async function canReportMatch(db: DbOrTransaction, actor: Actor, match: Match): Promise<boolean> {
+  return isOrganizer(actor) || (await actorTeamInMatch(db, actor, match)) !== null;
+}
+
 /**
  * Declares a score.
  *  - Organizer: the result is validated immediately.

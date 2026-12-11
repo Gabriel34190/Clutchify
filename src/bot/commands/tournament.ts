@@ -44,7 +44,7 @@ import {
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
 import { announce, logToGuild, readAttachmentText, saveAttachment } from '../discord.js';
-import { reply } from '../respond.js';
+import { reply, replyPrivate } from '../respond.js';
 import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
 import { buildLivePanel, winnerButtons } from '../views/livePanel.js';
@@ -53,6 +53,8 @@ import { importTournament, parseTournamentFile, snapshotToCsv, tournamentSnapsho
 import { castVote, closeMvpPoll, getPoll, latestTournamentPoll, openMvpPoll, setPollMessage } from '../../services/mvpVotes.js';
 import { announceMvp, buildPollMessage } from '../views/mvpView.js';
 import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
+import { sendReportOutcome } from '../views/matchReport.js';
+import { openRoundPicker } from '../views/roundScorePanel.js';
 import { buildStylePanel } from '../views/bracketStylePanel.js';
 import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
@@ -146,11 +148,11 @@ const data = new SlashCommandBuilder()
   .addSubcommand((subcommand) =>
     subcommand
       .setName('result')
-      .setDescription('Déclarer un score (capitaines / organisateurs)')
+      .setDescription('Déclarer un score : manche par manche, ou en tapant le score (capitaines / organisateurs)')
       .addStringOption((option) => option.setName('tournament').setDescription('Tournoi').setRequired(true).setAutocomplete(true))
       .addStringOption((option) => option.setName('match').setDescription('Match').setRequired(true).setAutocomplete(true))
-      .addIntegerOption((option) => option.setName('score1').setDescription('Score de l’équipe 1 (à gauche)').setRequired(true).setMinValue(0).setMaxValue(99))
-      .addIntegerOption((option) => option.setName('score2').setDescription('Score de l’équipe 2 (à droite)').setRequired(true).setMinValue(0).setMaxValue(99)),
+      .addIntegerOption((option) => option.setName('score1').setDescription('Score de l’équipe 1 (vide = choisir le vainqueur de chaque manche)').setMinValue(0).setMaxValue(99))
+      .addIntegerOption((option) => option.setName('score2').setDescription('Score de l’équipe 2 (vide = choisir le vainqueur de chaque manche)').setMinValue(0).setMaxValue(99)),
   )
   .addSubcommand((subcommand) =>
     subcommand
@@ -227,13 +229,6 @@ function entriesView(tournament: Tournament, pending: EntryWithTeam[]) {
     ),
   );
   return { embeds: [embed], components: rows };
-}
-
-export function reportButtons(match: Match) {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(customId('mt', 'ok', match.id)).setLabel('Confirmer le score').setEmoji('✅').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId(customId('mt', 'no', match.id)).setLabel('Contester').setEmoji('⚠️').setStyle(ButtonStyle.Danger),
-  );
 }
 
 async function notifyPendingEntry(context: AppContext, guildSettings: Guild, tournament: Tournament, entry: EntryWithTeam) {
@@ -430,23 +425,16 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
       const matchId = interaction.options.getString('match', true);
       const match = await getMatch(context.db, actor.guildId, matchId);
       if (match.tournamentId !== tournament.id) throw new UserError('Ce match n’appartient pas à ce tournoi.');
-      const result = await reportResult(context.db, actor, match.id, interaction.options.getInteger('score1', true), interaction.options.getInteger('score2', true));
-      const names = await teamNames(context.db, [match.team1Id, match.team2Id]);
-      if (result.status === 'validated') {
-        await reply(interaction, { embeds: [successEmbed('Résultat validé', matchLine(result.progress.match, names))] });
-        await announceProgress(context, guild, await requireTournament(context.db, actor.guildId, tournament.id), result.progress);
-      } else if (result.status === 'reported') {
-        const opponentTeam = result.match.reportedByTeamId === match.team1Id ? match.team2Id : match.team1Id;
-        await reply(interaction, { embeds: [successEmbed('Score déclaré', `${matchLine(result.match, names)}\nL’équipe adverse doit confirmer.`)] });
-        await interaction.followUp({
-          content: `📝 Score déclaré par <@${interaction.user.id}> pour **${tournament.name}**. Capitaine de **${names.get(opponentTeam!)?.name ?? 'l’adversaire'}**, confirme ou conteste :`,
-          embeds: [brandEmbed().setDescription(matchLine(result.match, names))],
-          components: [reportButtons(result.match)],
-        });
-      } else {
-        await reply(interaction, { embeds: [warningEmbed('Scores contradictoires', `Ton score ne correspond pas à celui déclaré par l’adversaire (${result.match.reportedScore1} – ${result.match.reportedScore2}). Un organisateur doit trancher avec \`/tournament result\`.`)] });
-        await logToGuild(context, guild, { embeds: [warningEmbed('Litige de score', `Match #${match.number} de **${tournament.name}** : déclarations contradictoires. Validez le bon score avec \`/tournament result\`.`)] });
+      const score1 = interaction.options.getInteger('score1');
+      const score2 = interaction.options.getInteger('score2');
+      // No score typed: pick the winner of each round instead (private picker).
+      if (score1 === null && score2 === null) {
+        await replyPrivate(interaction, await openRoundPicker(context, actor, match));
+        return;
       }
+      if (score1 === null || score2 === null) throw new UserError('Indique les deux scores, ou aucun pour choisir le vainqueur de chaque manche.');
+      const result = await reportResult(context.db, actor, match.id, score1, score2);
+      await sendReportOutcome(context, interaction, guild, tournament, match, result);
       return;
     }
     case 'forfeit': {
