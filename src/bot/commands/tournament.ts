@@ -43,7 +43,7 @@ import {
 } from '../../services/tournaments.js';
 import { actorFrom } from '../actor.js';
 import type { AppContext } from '../context.js';
-import { announce, logToGuild, readAttachmentText, saveAttachment } from '../discord.js';
+import { logToGuild, readAttachmentText, saveAttachment } from '../discord.js';
 import { reply, replyPrivate } from '../respond.js';
 import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed, infoEmbed, matchLine, successEmbed, warningEmbed } from '../ui/embeds.js';
@@ -56,12 +56,11 @@ import { buildTournamentDisplay } from '../views/tournamentDisplay.js';
 import { sendReportOutcome } from '../views/matchReport.js';
 import { openRoundPicker } from '../views/roundScorePanel.js';
 import { buildStylePanel } from '../views/bracketStylePanel.js';
+import { announceTournamentStart, autoStartIfFull, buildStartConfirmation, seedingFromCode } from '../tournamentStart.js';
 import { announceProgress, buildBracketView, buildTournamentInfo, STATUS_LABELS, tournamentButtons, trackInfoMessage } from '../views/tournamentView.js';
 
 const formatChoices = (Object.keys(FORMAT_LABELS) as TournamentFormat[]).map((format) => ({ name: FORMAT_LABELS[format], value: format }));
 const bestOfChoices = [1, 3, 5, 7].map((bestOf) => ({ name: `Bo${bestOf}`, value: bestOf }));
-const SEEDING_LABELS: Record<Seeding, string> = { registration: 'ordre d’inscription', random: 'tirage au sort', stats: 'selon les stats (poules équilibrées)' };
-const seedingFromCode = (code: string | undefined): Seeding => (code === 'r' ? 'random' : code === 'x' ? 'stats' : 'registration');
 
 /** CSV + JSON files of a tournament, as Discord attachments. */
 async function tournamentAttachments(context: AppContext, guildId: string, tournamentId: string, format: 'csv' | 'json' | 'both' = 'both'): Promise<AttachmentBuilder[]> {
@@ -276,7 +275,7 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
         bracketBgMediaId: await saveAttachment(context, actor.guildId, interaction.options.getAttachment('bracket_background'), 'bracket_background', interaction.user.id),
       });
       const info = await buildTournamentInfo(context, tournament);
-      await reply(interaction, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Lance-le avec \`/tournament start\` quand les équipes sont validées.`, ...info, components: [tournamentButtons(tournament)] });
+      await reply(interaction, { content: `🎉 Tournoi créé, inscriptions ouvertes ! Il démarre automatiquement dès qu’il est complet (${tournament.maxTeams} équipes), ou plus tôt avec le bouton **🚀 Lancer**.`, ...info, components: [tournamentButtons(tournament)] });
       await trackInfoMessage(context, tournament, await interaction.fetchReply());
       // No style picked at creation: offer the picker right away (private to the organizer).
       if (!interaction.options.getString('bracket_theme') && !interaction.options.getString('bracket_color')) {
@@ -303,6 +302,7 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
       await tournamentChanged(context, actor.guildId, tournament.id);
       if (entry.status === 'pending') await notifyPendingEntry(context, guild, tournament, entry);
       await reply(interaction, { embeds: [successEmbed('Inscription enregistrée', entry.status === 'approved' ? `**${team.name}** est inscrite à **${tournament.name}**.` : `**${team.name}** est inscrite à **${tournament.name}** — en attente de validation par un organisateur.`)] });
+      await autoStartIfFull(context, guild, tournament.id);
       return;
     }
     case 'withdraw': {
@@ -322,23 +322,9 @@ async function execute(context: AppContext, interaction: ChatInputCommandInterac
     case 'start': {
       if (!isOrganizer(actor)) throw new UserError('Réservé aux organisateurs.');
       const tournament = await loadTournament();
-      const approved = await listEntries(context.db, tournament.id, ['approved']);
-      const pending = await listEntries(context.db, tournament.id, ['pending']);
-      const seeding = interaction.options.getString('seeding') ?? 'registration';
-      await reply(interaction, {
-        embeds: [
-          warningEmbed(
-            `Lancer ${tournament.name} ?`,
-            `**${approved.length}** équipe(s) validée(s) · format ${FORMAT_LABELS[tournament.format]} · têtes de série : ${SEEDING_LABELS[seeding as Seeding] ?? 'ordre d’inscription'}.${pending.length ? `\n⚠️ ${pending.length} inscription(s) en attente seront refusées.` : ''}\n\nLe bracket sera généré et les inscriptions fermées. Cette action est **irréversible**.`,
-          ),
-        ],
-        components: [
-          new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder().setCustomId(customId('tn', 'start', tournament.id, seeding === 'random' ? 'r' : seeding === 'stats' ? 'x' : 's')).setLabel('Lancer le tournoi').setEmoji('🚀').setStyle(ButtonStyle.Success),
-            new ButtonBuilder().setCustomId(customId('tn', 'abort')).setLabel('Annuler').setStyle(ButtonStyle.Secondary),
-          ),
-        ],
-      });
+      const seedingOption = interaction.options.getString('seeding');
+      const seeding: Seeding = seedingOption === 'random' || seedingOption === 'stats' ? seedingOption : 'registration';
+      await reply(interaction, await buildStartConfirmation(context, tournament, seeding));
       return;
     }
     case 'display': {
@@ -524,6 +510,7 @@ export const tournamentComponents: ComponentHandler = {
           await tournamentChanged(context, actor.guildId, tournament.id);
           if (entry.status === 'pending') await notifyPendingEntry(context, guild, tournament, entry);
           await reply(interaction, { ephemeral: true, embeds: [successEmbed('Inscription enregistrée', `**${teams[0]!.name}** → **${tournament.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)] });
+          await autoStartIfFull(context, guild, tournament.id);
           return;
         }
         await reply(interaction, {
@@ -548,6 +535,7 @@ export const tournamentComponents: ComponentHandler = {
         await tournamentChanged(context, actor.guildId, tournament.id);
         if (entry.status === 'pending') await notifyPendingEntry(context, guild, tournament, entry);
         await interaction.update({ content: '', embeds: [successEmbed('Inscription enregistrée', `**${team.name}** → **${tournament.name}**${entry.status === 'pending' ? ' (en attente de validation)' : ''}.`)], components: [] });
+        await autoStartIfFull(context, guild, tournament.id);
         return;
       }
       case 'eok':
@@ -559,6 +547,14 @@ export const tournamentComponents: ComponentHandler = {
           embeds: [action === 'eok' ? successEmbed('Inscription validée', `**${entry.team.name}** participe au tournoi (validée par <@${interaction.user.id}>).`) : infoEmbed('Inscription refusée', `**${entry.team.name}** a été refusée par <@${interaction.user.id}>.`)],
           components: [],
         });
+        if (action === 'eok') await autoStartIfFull(context, guild, entry.tournamentId);
+        return;
+      }
+      case 'launch': {
+        // "Lancer" button of the tournament card: same confirmation as `/tournament start`.
+        if (!isOrganizer(actor)) throw new UserError('Seuls les organisateurs peuvent lancer le tournoi. Il démarre aussi tout seul dès qu’il est complet.');
+        const tournament = await requireTournament(context.db, actor.guildId, args[0]!);
+        await reply(interaction, { ephemeral: true, ...(await buildStartConfirmation(context, tournament)) });
         return;
       }
       case 'start': {
@@ -567,14 +563,7 @@ export const tournamentComponents: ComponentHandler = {
         const result = await startTournament(context.db, actor, args[0]!, seedingFromCode(args[1]));
         await tournamentChanged(context, actor.guildId, result.tournament.id);
         await interaction.editReply({ embeds: [successEmbed('Tournoi lancé !', `${result.matches.length} match(s) généré(s).`)], components: [] });
-        const view = await buildBracketView(context, result.tournament);
-        const ready = result.matches.filter((match) => match.status === 'ready');
-        const names = await teamNames(context.db, ready.flatMap((match) => [match.team1Id, match.team2Id]));
-        await announce(context, guild, {
-          content: `🚀 **${result.tournament.name}** commence ! Capitaines, déclarez vos scores avec \`/tournament result\`.`,
-          ...view,
-          embeds: [...view.embeds.slice(0, 1), brandEmbed().setTitle('🎮 Premiers matchs').setDescription(ready.map((match) => matchLine(match, names)).join('\n').slice(0, 4000) || '—')],
-        });
+        await announceTournamentStart(context, guild, result.tournament, result.matches);
         return;
       }
       case 'dq': {
@@ -656,8 +645,10 @@ export const liveComponents: ComponentHandler = {
             errors.push(`**${team?.name ?? 'Équipe'}** : ${error.message}`);
           }
         }
+        // Full after these additions: start right away (the refreshed panel then shows the matches).
+        const started = action === 'add' && (await autoStartIfFull(context, guild, args[0]!));
         await refresh(args[0]!);
-        await tournamentChanged(context, actor.guildId, args[0]!);
+        if (!started) await tournamentChanged(context, actor.guildId, args[0]!);
         if (errors.length) await interaction.followUp({ flags: MessageFlags.Ephemeral, embeds: [warningEmbed(action === 'add' ? 'Équipe(s) non ajoutée(s)' : 'Équipe(s) non retirée(s)', errors.join('\n').slice(0, 4000))] });
         return;
       }
