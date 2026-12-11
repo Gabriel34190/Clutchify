@@ -24,6 +24,6 @@ export const PLATFORMS = {
 export type Platform = keyof typeof PLATFORMS;
 export type AccountRegion = (typeof PLATFORMS)[Platform]['region'];
 
-export const isPlatform = (v: string): v is Platform => v in PLATFORMS;
+export const isPlatform = (value: string): value is Platform => value in PLATFORMS;
 
-export const PLATFORM_CHOICES = Object.entries(PLATFORMS).map(([value, p]) => ({ name: p.label, value }));
+export const PLATFORM_CHOICES = Object.entries(PLATFORMS).map(([value, platform]) => ({ name: platform.label, value }));

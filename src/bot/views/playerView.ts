@@ -14,18 +14,18 @@ import { getTournament, teamNames } from '../../services/tournaments.js';
 import type { AppContext } from '../context.js';
 import { brandEmbed, field, pngAttachment, truncate, winRate } from '../ui/embeds.js';
 
-export async function buildPlayerProfile(ctx: AppContext, player: Player, user: User | null): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
+export async function buildPlayerProfile(context: AppContext, player: Player, user: User | null): Promise<{ embeds: EmbedBuilder[]; files: AttachmentBuilder[] }> {
   const [memberships, stats, awardRows] = await Promise.all([
-    getActiveMemberships(ctx.db, player.guildId, player.id),
-    playerStats(ctx.db, player.guildId, player.id),
-    listAwards(ctx.db, player.guildId, { playerId: player.id }),
+    getActiveMemberships(context.db, player.guildId, player.id),
+    playerStats(context.db, player.guildId, player.id),
+    listAwards(context.db, player.guildId, { playerId: player.id }),
   ]);
   const roster = rosterMembership(memberships);
-  const staff = memberships.filter((m) => m !== roster);
+  const staff = memberships.filter((membership) => membership !== roster);
   const counts = new Map<string, number>();
-  for (const a of awardRows) counts.set(a.code, (counts.get(a.code) ?? 0) + 1);
-  const badges = [...counts.entries()].map(([c, n]) => `${achievement(c).emoji} ${achievement(c).name}${n > 1 ? ` ×${n}` : ''}`).join(' · ');
-  const e = brandEmbed(roster?.team.primaryColor ?? undefined)
+  for (const award of awardRows) counts.set(award.code, (counts.get(award.code) ?? 0) + 1);
+  const badges = [...counts.entries()].map(([code, count]) => `${achievement(code).emoji} ${achievement(code).name}${count > 1 ? ` ×${count}` : ''}`).join(' · ');
+  const embed = brandEmbed(roster?.team.primaryColor ?? undefined)
     .setTitle(`${player.competitiveName}${player.jerseyNumber !== null ? ` #${player.jerseyNumber}` : ''}`)
     .setDescription(`${player.bio ? `${truncate(player.bio, 200)}\n` : ''}<@${player.userId}>`)
     .addFields(
@@ -42,51 +42,51 @@ export async function buildPlayerProfile(ctx: AppContext, player: Player, user: 
       field('🏟️ Tournois', stats.tournaments),
       field('👑 Comme capitaine', stats.captainPlayed ? `${stats.captainWins}V / ${stats.captainPlayed}` : '—'),
     );
-  if (staff.length) e.addFields(field('💼 Staff', staff.map((s) => `${ROLE_LABELS[s.role]} · ${s.team.name}`).join('\n'), false));
-  if (badges) e.addFields(field('🏅 Récompenses', badges, false));
+  if (staff.length) embed.addFields(field('💼 Staff', staff.map((membership) => `${ROLE_LABELS[membership.role]} · ${membership.team.name}`).join('\n'), false));
+  if (badges) embed.addFields(field('🏅 Récompenses', badges, false));
   const files: AttachmentBuilder[] = [];
-  const photo = await getMedia(ctx.db, player.guildId, player.avatarMediaId);
+  const photo = await getMedia(context.db, player.guildId, player.avatarMediaId);
   if (photo) {
     files.push(pngAttachment(photo.data, 'photo'));
-    e.setThumbnail('attachment://photo.png');
+    embed.setThumbnail('attachment://photo.png');
   } else {
     const avatar = user?.displayAvatarURL({ size: 256, extension: 'png' });
-    if (avatar) e.setThumbnail(avatar);
+    if (avatar) embed.setThumbnail(avatar);
   }
-  return { embeds: [e], files };
+  return { embeds: [embed], files };
 }
 
-export async function buildPlayerHistory(ctx: AppContext, player: Player): Promise<EmbedBuilder> {
-  const transfers = await transferHistory(ctx.db, player.guildId, player.id);
-  const names = await teamNames(ctx.db, transfers.flatMap((t) => [t.fromTeamId, t.toTeamId]));
-  const awardRows = await listAwards(ctx.db, player.guildId, { playerId: player.id });
-  const titles = awardRows.filter((a) => ['CHAMPION', 'FINALIST', 'TOURNAMENT_MVP', 'UNDEFEATED'].includes(a.code));
+export async function buildPlayerHistory(context: AppContext, player: Player): Promise<EmbedBuilder> {
+  const transfers = await transferHistory(context.db, player.guildId, player.id);
+  const names = await teamNames(context.db, transfers.flatMap((transfer) => [transfer.fromTeamId, transfer.toTeamId]));
+  const awardRows = await listAwards(context.db, player.guildId, { playerId: player.id });
+  const titles = awardRows.filter((award) => ['CHAMPION', 'FINALIST', 'TOURNAMENT_MVP', 'UNDEFEATED'].includes(award.code));
   const tournamentNames = new Map<string, string>();
-  for (const id of new Set(titles.map((a) => a.tournamentId).filter((x): x is string => !!x))) {
-    const t = await getTournament(ctx.db, player.guildId, id);
-    if (t) tournamentNames.set(id, t.name);
+  for (const id of new Set(titles.map((award) => award.tournamentId).filter((tournamentId): tournamentId is string => !!tournamentId))) {
+    const transfer = await getTournament(context.db, player.guildId, id);
+    if (transfer) tournamentNames.set(id, transfer.name);
   }
   const where = (id: string | null) => (id && tournamentNames.has(id) ? ` — **${tournamentNames.get(id)}**` : '');
   return brandEmbed()
     .setTitle(`📜 Parcours — ${player.competitiveName}`)
     .addFields(
-      field('🔁 Transferts', transfers.length ? transfers.map((t) => `${discordTime(t.createdAt, 'd')} · ${t.fromTeamId ? (names.get(t.fromTeamId)?.name ?? '?') : 'Agent libre'} → **${t.toTeamId ? (names.get(t.toTeamId)?.name ?? '?') : '—'}**`).join('\n') : '_Aucun transfert_', false),
-      field('🏆 Compétitions', titles.length ? titles.map((a) => `${discordTime(a.createdAt, 'd')} · ${achievement(a.code).emoji} ${achievement(a.code).name}${where(a.tournamentId)}`).join('\n') : '_Aucun titre pour le moment_', false),
+      field('🔁 Transferts', transfers.length ? transfers.map((transfer) => `${discordTime(transfer.createdAt, 'd')} · ${transfer.fromTeamId ? (names.get(transfer.fromTeamId)?.name ?? '?') : 'Agent libre'} → **${transfer.toTeamId ? (names.get(transfer.toTeamId)?.name ?? '?') : '—'}**`).join('\n') : '_Aucun transfert_', false),
+      field('🏆 Compétitions', titles.length ? titles.map((award) => `${discordTime(award.createdAt, 'd')} · ${achievement(award.code).emoji} ${achievement(award.code).name}${where(award.tournamentId)}`).join('\n') : '_Aucun titre pour le moment_', false),
     );
 }
 
-export async function renderPlayerCardFor(ctx: AppContext, player: Player, user: User | null, template: string, edition?: string | null, filter: StatsFilter = {}): Promise<Buffer> {
+export async function renderPlayerCardFor(context: AppContext, player: Player, user: User | null, template: string, edition?: string | null, filter: StatsFilter = {}): Promise<Buffer> {
   const [memberships, stats, awardRows, photoMedia] = await Promise.all([
-    getActiveMemberships(ctx.db, player.guildId, player.id),
-    playerStats(ctx.db, player.guildId, player.id, filter),
-    listAwards(ctx.db, player.guildId, { playerId: player.id }),
-    getMedia(ctx.db, player.guildId, player.avatarMediaId),
+    getActiveMemberships(context.db, player.guildId, player.id),
+    playerStats(context.db, player.guildId, player.id, filter),
+    listAwards(context.db, player.guildId, { playerId: player.id }),
+    getMedia(context.db, player.guildId, player.avatarMediaId),
   ]);
   const roster = rosterMembership(memberships);
-  const logoMedia = roster ? await getMedia(ctx.db, player.guildId, roster.team.logoMediaId) : undefined;
+  const logoMedia = roster ? await getMedia(context.db, player.guildId, roster.team.logoMediaId) : undefined;
   const photo = (await tryLoadImage(photoMedia?.data)) ?? (await tryLoadImage(user?.displayAvatarURL({ size: 512, extension: 'png' })));
   const counts = new Map<string, number>();
-  for (const a of awardRows) counts.set(a.code, (counts.get(a.code) ?? 0) + 1);
+  for (const award of awardRows) counts.set(award.code, (counts.get(award.code) ?? 0) + 1);
   return renderPlayerCard(
     {
       name: player.competitiveName,

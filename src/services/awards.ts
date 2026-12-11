@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.js';
+import type { DbOrTransaction } from '../db/client.js';
 import { awards, matchParticipants, matches, type Award } from '../db/schema.js';
 import { NotFoundError, UserError } from '../lib/errors.js';
 import { optionalText } from '../lib/validation.js';
@@ -23,7 +23,7 @@ export interface GrantInput {
 }
 
 /** Inserts an award; returns null when an identical automatic award already exists. */
-export async function grantAward(db: DbOrTx, input: GrantInput): Promise<Award | null> {
+export async function grantAward(db: DbOrTransaction, input: GrantInput): Promise<Award | null> {
   const [row] = await db
     .insert(awards)
     .values({
@@ -44,7 +44,7 @@ export async function grantAward(db: DbOrTx, input: GrantInput): Promise<Award |
 }
 
 /** Current consecutive-win streak of a player, from recorded lineups (newest first). */
-export async function currentStreak(db: DbOrTx, guildId: string, playerId: string): Promise<number> {
+export async function currentStreak(db: DbOrTransaction, guildId: string, playerId: string): Promise<number> {
   const rows = await db
     .select({ won: matchParticipants.won })
     .from(matchParticipants)
@@ -53,15 +53,15 @@ export async function currentStreak(db: DbOrTx, guildId: string, playerId: strin
     .orderBy(desc(matches.completedAt), desc(matches.number))
     .limit(STREAK_THRESHOLDS[STREAK_THRESHOLDS.length - 1]![0]);
   let streak = 0;
-  for (const r of rows) {
-    if (!r.won) break;
+  for (const row of rows) {
+    if (!row.won) break;
     streak++;
   }
   return streak;
 }
 
 /** Automatic player achievements triggered by a validated match. */
-export async function evaluateMatchAwards(db: DbOrTx, guildId: string, matchId: string): Promise<Award[]> {
+export async function evaluateMatchAwards(db: DbOrTransaction, guildId: string, matchId: string): Promise<Award[]> {
   const granted: Award[] = [];
   const winners = await db
     .select({ playerId: matchParticipants.playerId })
@@ -73,8 +73,8 @@ export async function evaluateMatchAwards(db: DbOrTx, guildId: string, matchId: 
     const streak = await currentStreak(db, guildId, playerId);
     for (const [threshold, code] of STREAK_THRESHOLDS) {
       if (streak >= threshold) {
-        const a = await grantAward(db, { guildId, code, playerId, matchId, dedupeKey: `${code}:${playerId}` });
-        if (a) granted.push(a);
+        const award = await grantAward(db, { guildId, code, playerId, matchId, dedupeKey: `${code}:${playerId}` });
+        if (award) granted.push(award);
       }
     }
   }
@@ -82,27 +82,27 @@ export async function evaluateMatchAwards(db: DbOrTx, guildId: string, matchId: 
 }
 
 /** Removes automatic awards triggered by a match (used when a result is corrected). */
-export async function revokeMatchAwards(db: DbOrTx, guildId: string, matchId: string): Promise<void> {
+export async function revokeMatchAwards(db: DbOrTransaction, guildId: string, matchId: string): Promise<void> {
   await db.delete(awards).where(and(eq(awards.guildId, guildId), eq(awards.matchId, matchId), isNotNull(awards.dedupeKey)));
 }
 
 /** Organizer-granted distinction (MVP, best player, best captain, feat…). */
 export async function giveManualAward(
-  db: DbOrTx,
+  db: DbOrTransaction,
   actor: Actor,
   input: { code: string; userId?: string; teamId?: string; note?: string | null; tournamentId?: string | null },
 ): Promise<Award> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs peuvent décerner des récompenses.');
-  const def = achievement(input.code);
-  if (!def.manual && input.code !== 'TOURNAMENT_MVP') throw new UserError('Cette récompense est attribuée automatiquement à partir des résultats.');
+  const definition = achievement(input.code);
+  if (!definition.manual && input.code !== 'TOURNAMENT_MVP') throw new UserError('Cette récompense est attribuée automatiquement à partir des résultats.');
   if (!input.userId && !input.teamId) throw new UserError('Choisis un joueur ou une équipe.');
-  if (input.userId && def.target === 'team') throw new UserError('Cette récompense est réservée aux équipes.');
-  if (input.teamId && def.target === 'player') throw new UserError('Cette récompense est réservée aux joueurs.');
+  if (input.userId && definition.target === 'team') throw new UserError('Cette récompense est réservée aux équipes.');
+  if (input.teamId && definition.target === 'player') throw new UserError('Cette récompense est réservée aux joueurs.');
   const player = input.userId ? await requirePlayerByUser(db, actor.guildId, input.userId) : undefined;
   const team = input.teamId ? await requireTeam(db, actor.guildId, input.teamId) : undefined;
   const award = await grantAward(db, {
     guildId: actor.guildId,
-    code: def.code,
+    code: definition.code,
     playerId: player?.id,
     teamId: team?.id,
     tournamentId: input.tournamentId ?? null,
@@ -111,11 +111,11 @@ export async function giveManualAward(
     dedupeKey: input.code === 'TOURNAMENT_MVP' && input.tournamentId ? `TOURNAMENT_MVP:${input.tournamentId}` : null,
   });
   if (!award) throw new UserError('Un MVP a déjà été désigné pour ce tournoi.');
-  await audit(db, { guildId: actor.guildId, actorId: actor.userId, action: 'award.give', targetType: player ? 'player' : 'team', targetId: (player?.id ?? team?.id)!, data: { code: def.code } });
+  await audit(db, { guildId: actor.guildId, actorId: actor.userId, action: 'award.give', targetType: player ? 'player' : 'team', targetId: (player?.id ?? team?.id)!, data: { code: definition.code } });
   return award;
 }
 
-export async function revokeAward(db: DbOrTx, actor: Actor, awardId: number): Promise<Award> {
+export async function revokeAward(db: DbOrTransaction, actor: Actor, awardId: number): Promise<Award> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs peuvent retirer des récompenses.');
   const [row] = await db.delete(awards).where(and(eq(awards.guildId, actor.guildId), eq(awards.id, awardId))).returning();
   if (!row) throw new NotFoundError('Récompense introuvable.');
@@ -123,16 +123,16 @@ export async function revokeAward(db: DbOrTx, actor: Actor, awardId: number): Pr
   return row;
 }
 
-export async function listAwards(db: DbOrTx, guildId: string, target: { playerId?: string; teamId?: string }): Promise<Award[]> {
-  const cond = target.playerId ? eq(awards.playerId, target.playerId) : target.teamId ? eq(awards.teamId, target.teamId) : sql`false`;
-  return db.select().from(awards).where(and(eq(awards.guildId, guildId), cond)).orderBy(desc(awards.createdAt));
+export async function listAwards(db: DbOrTransaction, guildId: string, target: { playerId?: string; teamId?: string }): Promise<Award[]> {
+  const targetCondition = target.playerId ? eq(awards.playerId, target.playerId) : target.teamId ? eq(awards.teamId, target.teamId) : sql`false`;
+  return db.select().from(awards).where(and(eq(awards.guildId, guildId), targetCondition)).orderBy(desc(awards.createdAt));
 }
 
-export async function countAwards(db: DbOrTx, guildId: string, target: { playerId?: string; teamId?: string }, codes: string[]): Promise<number> {
-  const cond = target.playerId ? eq(awards.playerId, target.playerId) : target.teamId ? eq(awards.teamId, target.teamId) : sql`false`;
-  const [r] = await db
-    .select({ n: sql<number>`count(*)::int` })
+export async function countAwards(db: DbOrTransaction, guildId: string, target: { playerId?: string; teamId?: string }, codes: string[]): Promise<number> {
+  const targetCondition = target.playerId ? eq(awards.playerId, target.playerId) : target.teamId ? eq(awards.teamId, target.teamId) : sql`false`;
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
     .from(awards)
-    .where(and(eq(awards.guildId, guildId), cond, inArray(awards.code, codes)));
-  return r?.n ?? 0;
+    .where(and(eq(awards.guildId, guildId), targetCondition, inArray(awards.code, codes)));
+  return row?.count ?? 0;
 }

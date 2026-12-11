@@ -1,12 +1,12 @@
 import { and, eq, ilike, isNull, or, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.js';
+import type { DbOrTransaction } from '../db/client.js';
 import { players, teamMembers, teams, type Player, type MemberRole, type Team } from '../db/schema.js';
 import { NotFoundError, UserError } from '../lib/errors.js';
 import { intInRange, optionalText, parseCountry, requireText } from '../lib/validation.js';
 import { audit } from './audit.js';
 import { assertCanEditPlayer, assertLevel, Level, type Actor } from './permissions.js';
 
-export async function getPlayerByUser(db: DbOrTx, guildId: string, userId: string): Promise<Player | undefined> {
+export async function getPlayerByUser(db: DbOrTransaction, guildId: string, userId: string): Promise<Player | undefined> {
   const [row] = await db
     .select()
     .from(players)
@@ -14,7 +14,7 @@ export async function getPlayerByUser(db: DbOrTx, guildId: string, userId: strin
   return row;
 }
 
-export async function getPlayerById(db: DbOrTx, guildId: string, id: string): Promise<Player | undefined> {
+export async function getPlayerById(db: DbOrTransaction, guildId: string, id: string): Promise<Player | undefined> {
   const [row] = await db
     .select()
     .from(players)
@@ -22,20 +22,20 @@ export async function getPlayerById(db: DbOrTx, guildId: string, id: string): Pr
   return row;
 }
 
-export async function requirePlayerByUser(db: DbOrTx, guildId: string, userId: string, self = false): Promise<Player> {
-  const p = await getPlayerByUser(db, guildId, userId);
-  if (!p) {
+export async function requirePlayerByUser(db: DbOrTransaction, guildId: string, userId: string, self = false): Promise<Player> {
+  const player = await getPlayerByUser(db, guildId, userId);
+  if (!player) {
     throw new NotFoundError(
       self
         ? 'Tu n’as pas encore de profil joueur. Crée-le avec `/player register`.'
         : 'Ce membre n’a pas encore de profil joueur (il peut le créer avec `/player register`).',
     );
   }
-  return p;
+  return player;
 }
 
 /** Returns the existing profile or creates a minimal one named after the Discord display name. */
-export async function getOrCreatePlayer(db: DbOrTx, guildId: string, userId: string, displayName: string): Promise<Player> {
+export async function getOrCreatePlayer(db: DbOrTransaction, guildId: string, userId: string, displayName: string): Promise<Player> {
   const existing = await getPlayerByUser(db, guildId, userId);
   if (existing) return existing;
   const name = requireText(displayName.slice(0, 32) || 'Joueur', 'Pseudo', { max: 32 });
@@ -58,19 +58,19 @@ export interface PlayerProfileInput {
 }
 
 function validateProfile(input: PlayerProfileInput): Partial<typeof players.$inferInsert> {
-  const v: Partial<typeof players.$inferInsert> = {};
-  if (input.competitiveName !== undefined) v.competitiveName = requireText(input.competitiveName, 'Pseudo compétitif', { min: 2, max: 32 });
-  if (input.mainGame !== undefined) v.mainGame = optionalText(input.mainGame, 'Jeu principal', 40);
-  if (input.position !== undefined) v.position = optionalText(input.position, 'Poste', 32);
-  if (input.nationality !== undefined) v.nationality = input.nationality ? parseCountry(input.nationality) : null;
-  if (input.jerseyNumber !== undefined) v.jerseyNumber = input.jerseyNumber === null ? null : intInRange(input.jerseyNumber, 'Numéro', 0, 99);
-  if (input.bio !== undefined) v.bio = optionalText(input.bio, 'Bio', 200);
-  if (input.avatarMediaId !== undefined) v.avatarMediaId = input.avatarMediaId;
-  return v;
+  const values: Partial<typeof players.$inferInsert> = {};
+  if (input.competitiveName !== undefined) values.competitiveName = requireText(input.competitiveName, 'Pseudo compétitif', { min: 2, max: 32 });
+  if (input.mainGame !== undefined) values.mainGame = optionalText(input.mainGame, 'Jeu principal', 40);
+  if (input.position !== undefined) values.position = optionalText(input.position, 'Poste', 32);
+  if (input.nationality !== undefined) values.nationality = input.nationality ? parseCountry(input.nationality) : null;
+  if (input.jerseyNumber !== undefined) values.jerseyNumber = input.jerseyNumber === null ? null : intInRange(input.jerseyNumber, 'Numéro', 0, 99);
+  if (input.bio !== undefined) values.bio = optionalText(input.bio, 'Bio', 200);
+  if (input.avatarMediaId !== undefined) values.avatarMediaId = input.avatarMediaId;
+  return values;
 }
 
 /** Creates the actor's own profile (or updates it if it already exists). */
-export async function registerPlayer(db: DbOrTx, actor: Actor, input: PlayerProfileInput & { competitiveName: string }): Promise<Player> {
+export async function registerPlayer(db: DbOrTransaction, actor: Actor, input: PlayerProfileInput & { competitiveName: string }): Promise<Player> {
   const values = validateProfile(input);
   const [row] = await db
     .insert(players)
@@ -81,7 +81,7 @@ export async function registerPlayer(db: DbOrTx, actor: Actor, input: PlayerProf
   return row!;
 }
 
-export async function updatePlayer(db: DbOrTx, actor: Actor, targetUserId: string, input: PlayerProfileInput): Promise<Player> {
+export async function updatePlayer(db: DbOrTransaction, actor: Actor, targetUserId: string, input: PlayerProfileInput): Promise<Player> {
   assertCanEditPlayer(actor, targetUserId);
   const player = await requirePlayerByUser(db, actor.guildId, targetUserId, actor.userId === targetUserId);
   const values = validateProfile(input);
@@ -96,7 +96,7 @@ export async function updatePlayer(db: DbOrTx, actor: Actor, targetUserId: strin
 }
 
 /** The overall rating shown on cards is set by organizers only (players can't inflate it). */
-export async function setPlayerRating(db: DbOrTx, actor: Actor, targetUserId: string, rating: number | null): Promise<Player> {
+export async function setPlayerRating(db: DbOrTransaction, actor: Actor, targetUserId: string, rating: number | null): Promise<Player> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs peuvent attribuer une note générale.');
   const player = await requirePlayerByUser(db, actor.guildId, targetUserId);
   const value = rating === null ? null : intInRange(rating, 'Note', 0, 99);
@@ -112,7 +112,7 @@ export interface Membership {
 }
 
 /** Active memberships of a player (roster + staff roles). */
-export async function getActiveMemberships(db: DbOrTx, guildId: string, playerId: string): Promise<Membership[]> {
+export async function getActiveMemberships(db: DbOrTransaction, guildId: string, playerId: string): Promise<Membership[]> {
   const rows = await db
     .select({ team: teams, role: teamMembers.role, joinedAt: teamMembers.joinedAt })
     .from(teamMembers)
@@ -121,25 +121,25 @@ export async function getActiveMemberships(db: DbOrTx, guildId: string, playerId
   return rows;
 }
 
-export function rosterMembership(ms: Membership[]): Membership | undefined {
-  return ms.find((m) => m.role === 'captain' || m.role === 'player' || m.role === 'substitute');
+export function rosterMembership(memberships: Membership[]): Membership | undefined {
+  return memberships.find((membership) => membership.role === 'captain' || membership.role === 'player' || membership.role === 'substitute');
 }
 
-export async function searchPlayers(db: DbOrTx, guildId: string, query: string, limit = 25): Promise<Player[]> {
-  const q = `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+export async function searchPlayers(db: DbOrTransaction, guildId: string, query: string, limit = 25): Promise<Player[]> {
+  const pattern = `%${query.replace(/[%_\\]/g, (special) => `\\${special}`)}%`;
   return db
     .select()
     .from(players)
-    .where(and(eq(players.guildId, guildId), or(ilike(players.competitiveName, q), sql`${players.userId} = ${query}`)))
+    .where(and(eq(players.guildId, guildId), or(ilike(players.competitiveName, pattern), sql`${players.userId} = ${query}`)))
     .orderBy(players.competitiveName)
     .limit(limit);
 }
 
 /** GDPR: everything stored about a user in a guild. */
-export async function deletePlayerData(db: DbOrTx, guildId: string, userId: string): Promise<boolean> {
-  const res = await db
+export async function deletePlayerData(db: DbOrTransaction, guildId: string, userId: string): Promise<boolean> {
+  const deleted = await db
     .delete(players)
     .where(and(eq(players.guildId, guildId), eq(players.userId, userId)))
     .returning({ id: players.id });
-  return res.length > 0;
+  return deleted.length > 0;
 }

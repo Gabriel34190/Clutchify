@@ -3,7 +3,7 @@
 ## Prérequis
 
 - Une application Discord (voir le README) : `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`.
-- Node.js 20.12+ **ou** Docker.
+- Node.js 26 (LTS) **ou** Docker.
 - PostgreSQL 14+ en production (PGlite convient au développement et aux très petites installations mono-serveur).
 
 ## Option A — Docker Compose (recommandé)

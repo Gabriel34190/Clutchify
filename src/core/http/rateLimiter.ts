@@ -25,18 +25,18 @@ export class ProviderRateLimiter {
     private readonly windows: RateWindow[],
     private readonly maxWaitMs = 5_000,
     private readonly now: () => number = Date.now,
-    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private readonly sleep: (durationMs: number) => Promise<void> = (durationMs) => new Promise((resolve) => setTimeout(resolve, durationMs)),
   ) {
     this.hits = windows.map(() => []);
   }
 
   /** Ms to wait before a request is allowed (0 = now). */
-  waitTime(at = this.now()): number {
+  waitTime(currentTime = this.now()): number {
     let wait = 0;
-    this.windows.forEach((w, idx) => {
-      const hits = this.hits[idx]!;
-      while (hits.length > 0 && hits[0]! <= at - w.windowMs) hits.shift();
-      if (hits.length >= w.max) wait = Math.max(wait, hits[0]! + w.windowMs - at);
+    this.windows.forEach((rateWindow, windowIndex) => {
+      const hits = this.hits[windowIndex]!;
+      while (hits.length > 0 && hits[0]! <= currentTime - rateWindow.windowMs) hits.shift();
+      if (hits.length >= rateWindow.max) wait = Math.max(wait, hits[0]! + rateWindow.windowMs - currentTime);
     });
     return wait;
   }
@@ -46,8 +46,8 @@ export class ProviderRateLimiter {
       const wait = this.waitTime();
       if (wait > this.maxWaitMs) throw new RateLimitExceededError(wait);
       if (wait > 0) await this.sleep(wait);
-      const at = this.now();
-      this.hits.forEach((h) => h.push(at));
+      const hitAt = this.now();
+      this.hits.forEach((windowHits) => windowHits.push(hitAt));
     });
     // A rejected request must not block the ones behind it.
     this.queue = run.catch(() => undefined);

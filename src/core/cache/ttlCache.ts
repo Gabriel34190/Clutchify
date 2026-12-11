@@ -13,13 +13,13 @@ export class TtlCache<V> {
   ) {}
 
   get(key: string): V | undefined {
-    const e = this.entries.get(key);
-    if (!e) return undefined;
-    if (e.expires <= this.now()) {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (entry.expires <= this.now()) {
       this.entries.delete(key);
       return undefined;
     }
-    return e.value;
+    return entry.value;
   }
 
   set(key: string, value: V, ttlMs: number): void {
@@ -45,13 +45,13 @@ export class TtlCache<V> {
     if (hit !== undefined) return hit;
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    const p = loader()
-      .then((v) => {
-        this.set(key, v, ttlMs);
-        return v;
+    const loading = loader()
+      .then((value) => {
+        this.set(key, value, ttlMs);
+        return value;
       })
       .finally(() => this.inflight.delete(key));
-    this.inflight.set(key, p);
-    return p;
+    this.inflight.set(key, loading);
+    return loading;
   }
 }

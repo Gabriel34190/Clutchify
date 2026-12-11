@@ -1,6 +1,9 @@
 /**
- * HenrikDev API shapes (fields Clutchify reads), from docs.henrikdev.xyz (v4.x):
- * GET /valorant/v2/account/{name}/{tag} and GET /valorant/v3/mmr/{affinity}/{platform}/{name}/{tag}.
+ * File: types.ts
+ * Description: Response shapes of the HenrikDev VALORANT API used by the module.
+ * Responsibilities:
+ * - Describe only the fields Clutchify reads, as documented on docs.henrikdev.xyz (v4.x):
+ *   GET /valorant/v2/account/{name}/{tag} and GET /valorant/v3/mmr/{affinity}/{platform}/{name}/{tag}.
  */
 export interface Envelope<T> {
   status: number;

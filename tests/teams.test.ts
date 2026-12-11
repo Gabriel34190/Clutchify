@@ -18,112 +18,112 @@ import {
 import { createTestDb } from './helpers/db.js';
 import { actor, admin, GUILD, makeTeam, organizer } from './helpers/fixtures.js';
 
-let h: DbHandle;
+let testDb: DbHandle;
 beforeAll(async () => {
-  h = await createTestDb();
-  await ensureGuild(h.db, GUILD);
+  testDb = await createTestDb();
+  await ensureGuild(testDb.db, GUILD);
 });
-afterAll(() => h.close());
+afterAll(() => testDb.close());
 
 describe('players', () => {
   it('lets a member register and edit only their own profile', async () => {
-    const me = actor('300000000000000001');
-    const p = await registerPlayer(h.db, me, { competitiveName: 'Ace', nationality: 'fr', jerseyNumber: 10 });
-    expect(p.nationality).toBe('FR');
-    await expect(updatePlayer(h.db, actor('300000000000000002'), me.userId, { position: 'IGL' })).rejects.toBeInstanceOf(PermissionError);
-    const updated = await updatePlayer(h.db, me, me.userId, { position: 'IGL' });
+    const playerActor = actor('300000000000000001');
+    const player = await registerPlayer(testDb.db, playerActor, { competitiveName: 'Ace', nationality: 'fr', jerseyNumber: 10 });
+    expect(player.nationality).toBe('FR');
+    await expect(updatePlayer(testDb.db, actor('300000000000000002'), playerActor.userId, { position: 'IGL' })).rejects.toBeInstanceOf(PermissionError);
+    const updated = await updatePlayer(testDb.db, playerActor, playerActor.userId, { position: 'IGL' });
     expect(updated.position).toBe('IGL');
-    await expect(updatePlayer(h.db, me, me.userId, { nationality: 'XX' })).rejects.toBeInstanceOf(UserError);
+    await expect(updatePlayer(testDb.db, playerActor, playerActor.userId, { nationality: 'XX' })).rejects.toBeInstanceOf(UserError);
   });
 
   it('reserves the overall rating to organizers', async () => {
-    const me = actor('300000000000000001');
-    await expect(setPlayerRating(h.db, me, me.userId, 99)).rejects.toBeInstanceOf(PermissionError);
-    const p = await setPlayerRating(h.db, organizer, me.userId, 87);
-    expect(p.rating).toBe(87);
+    const playerActor = actor('300000000000000001');
+    await expect(setPlayerRating(testDb.db, playerActor, playerActor.userId, 99)).rejects.toBeInstanceOf(PermissionError);
+    const player = await setPlayerRating(testDb.db, organizer, playerActor.userId, 87);
+    expect(player.rating).toBe(87);
   });
 });
 
 describe('teams', () => {
   it('creates a team with its creator as captain and blocks duplicate names', async () => {
-    const { team, captainId } = await makeTeam(h.db, 'Nova', 1);
-    const roster = await getRoster(h.db, team.id);
-    expect(roster.find((r) => r.role === 'captain')?.player.userId).toBe(captainId);
-    await registerPlayer(h.db, actor('300000000000000050'), { competitiveName: 'Other' });
-    await expect(createTeam(h.db, actor('300000000000000050'), { name: 'nova', game: 'Valorant' })).rejects.toBeInstanceOf(ConflictError);
+    const { team, captainId } = await makeTeam(testDb.db, 'Nova', 1);
+    const roster = await getRoster(testDb.db, team.id);
+    expect(roster.find((member) => member.role === 'captain')?.player.userId).toBe(captainId);
+    await registerPlayer(testDb.db, actor('300000000000000050'), { competitiveName: 'Other' });
+    await expect(createTeam(testDb.db, actor('300000000000000050'), { name: 'nova', game: 'Valorant' })).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('prevents a player from being in two rosters', async () => {
-    const a = await makeTeam(h.db, 'Alpha', 1);
-    const b = await makeTeam(h.db, 'Bravo', 0);
-    await expect(addMember(h.db, actor(b.captainId), b.team.id, a.players[1]!, 'player')).rejects.toBeInstanceOf(ConflictError);
+    const alpha = await makeTeam(testDb.db, 'Alpha', 1);
+    const bravo = await makeTeam(testDb.db, 'Bravo', 0);
+    await expect(addMember(testDb.db, actor(bravo.captainId), bravo.team.id, alpha.players[1]!, 'player')).rejects.toBeInstanceOf(ConflictError);
     // Staff roles are allowed in several teams.
-    await addMember(h.db, actor(b.captainId), b.team.id, a.players[1]!, 'coach');
+    await addMember(testDb.db, actor(bravo.captainId), bravo.team.id, alpha.players[1]!, 'coach');
   });
 
   it('enforces captain/manager/member permissions', async () => {
-    const { team, captainId, players } = await makeTeam(h.db, 'Comet', 2);
+    const { team, captainId, players } = await makeTeam(testDb.db, 'Comet', 2);
     const member = actor(players[1]!);
-    await expect(updateTeam(h.db, member, team.id, { description: 'x' })).rejects.toBeInstanceOf(PermissionError);
-    await updateTeam(h.db, actor(captainId), team.id, { description: 'Top team', primaryColor: '#ff00aa' });
+    await expect(updateTeam(testDb.db, member, team.id, { description: 'x' })).rejects.toBeInstanceOf(PermissionError);
+    await updateTeam(testDb.db, actor(captainId), team.id, { description: 'Top team', primaryColor: '#ff00aa' });
     // Captain cannot delete, cannot name a manager.
-    await expect(deleteTeam(h.db, actor(captainId), team.id)).rejects.toBeInstanceOf(PermissionError);
-    await expect(changeMemberRole(h.db, actor(captainId), team.id, players[1]!, 'manager')).rejects.toBeInstanceOf(PermissionError);
+    await expect(deleteTeam(testDb.db, actor(captainId), team.id)).rejects.toBeInstanceOf(PermissionError);
+    await expect(changeMemberRole(testDb.db, actor(captainId), team.id, players[1]!, 'manager')).rejects.toBeInstanceOf(PermissionError);
     // Captain cannot leave without handing over.
-    await expect(removeMember(h.db, actor(captainId), team.id, captainId)).rejects.toBeInstanceOf(UserError);
+    await expect(removeMember(testDb.db, actor(captainId), team.id, captainId)).rejects.toBeInstanceOf(UserError);
     // Member can leave by themselves.
-    await removeMember(h.db, member, team.id, players[1]!);
-    expect((await getRoster(h.db, team.id)).some((r) => r.player.userId === players[1])).toBe(false);
+    await removeMember(testDb.db, member, team.id, players[1]!);
+    expect((await getRoster(testDb.db, team.id)).some((member) => member.player.userId === players[1])).toBe(false);
   });
 
   it('hands over captaincy', async () => {
-    const { team, captainId, players } = await makeTeam(h.db, 'Delta', 1);
-    await setCaptain(h.db, actor(captainId), team.id, players[1]!);
-    const roster = await getRoster(h.db, team.id);
-    expect(roster.find((r) => r.role === 'captain')?.player.userId).toBe(players[1]);
-    expect(roster.find((r) => r.player.userId === captainId)?.role).toBe('player');
+    const { team, captainId, players } = await makeTeam(testDb.db, 'Delta', 1);
+    await setCaptain(testDb.db, actor(captainId), team.id, players[1]!);
+    const roster = await getRoster(testDb.db, team.id);
+    expect(roster.find((member) => member.role === 'captain')?.player.userId).toBe(players[1]);
+    expect(roster.find((member) => member.player.userId === captainId)?.role).toBe('player');
   });
 
   it('transfers are organizer-only and move the roster membership', async () => {
-    const a = await makeTeam(h.db, 'Echo', 1);
-    const b = await makeTeam(h.db, 'Foxtrot', 0);
-    await expect(transferPlayer(h.db, actor(b.captainId), a.players[1]!, b.team.id)).rejects.toBeInstanceOf(PermissionError);
-    const res = await transferPlayer(h.db, organizer, a.players[1]!, b.team.id);
-    expect(res.from?.id).toBe(a.team.id);
-    expect((await getRoster(h.db, b.team.id)).map((r) => r.player.userId)).toContain(a.players[1]);
-    expect((await getRoster(h.db, a.team.id)).map((r) => r.player.userId)).not.toContain(a.players[1]);
+    const sourceTeam = await makeTeam(testDb.db, 'Echo', 1);
+    const targetTeam = await makeTeam(testDb.db, 'Foxtrot', 0);
+    await expect(transferPlayer(testDb.db, actor(targetTeam.captainId), sourceTeam.players[1]!, targetTeam.team.id)).rejects.toBeInstanceOf(PermissionError);
+    const result = await transferPlayer(testDb.db, organizer, sourceTeam.players[1]!, targetTeam.team.id);
+    expect(result.from?.id).toBe(sourceTeam.team.id);
+    expect((await getRoster(testDb.db, targetTeam.team.id)).map((member) => member.player.userId)).toContain(sourceTeam.players[1]);
+    expect((await getRoster(testDb.db, sourceTeam.team.id)).map((member) => member.player.userId)).not.toContain(sourceTeam.players[1]);
   });
 
   it('only organizers can create teams when member creation is disabled', async () => {
-    await updateGuildSettings(h.db, admin, { memberTeamCreation: false });
-    await registerPlayer(h.db, actor('300000000000000070'), { competitiveName: 'Solo' });
-    await expect(createTeam(h.db, actor('300000000000000070'), { name: 'Solo Team', game: 'Valorant' })).rejects.toBeInstanceOf(PermissionError);
-    const t = await createTeam(h.db, organizer, { name: 'Solo Team', game: 'Valorant', captainUserId: '300000000000000070' });
-    expect(t.name).toBe('Solo Team');
-    await updateGuildSettings(h.db, admin, { memberTeamCreation: true });
+    await updateGuildSettings(testDb.db, admin, { memberTeamCreation: false });
+    await registerPlayer(testDb.db, actor('300000000000000070'), { competitiveName: 'Solo' });
+    await expect(createTeam(testDb.db, actor('300000000000000070'), { name: 'Solo Team', game: 'Valorant' })).rejects.toBeInstanceOf(PermissionError);
+    const createdTeam = await createTeam(testDb.db, organizer, { name: 'Solo Team', game: 'Valorant', captainUserId: '300000000000000070' });
+    expect(createdTeam.name).toBe('Solo Team');
+    await updateGuildSettings(testDb.db, admin, { memberTeamCreation: true });
   });
 
   it('validates games against the server list', async () => {
-    await updateGuildSettings(h.db, admin, { games: ['Valorant', 'Rocket League'] });
-    await registerPlayer(h.db, actor('300000000000000080'), { competitiveName: 'Gamer' });
-    await expect(createTeam(h.db, actor('300000000000000080'), { name: 'Wrong Game', game: 'Chess' })).rejects.toBeInstanceOf(UserError);
-    const t = await createTeam(h.db, actor('300000000000000080'), { name: 'RL Squad', game: 'rocket league' });
-    expect(t.game).toBe('Rocket League');
-    await updateGuildSettings(h.db, admin, { games: [] });
+    await updateGuildSettings(testDb.db, admin, { games: ['Valorant', 'Rocket League'] });
+    await registerPlayer(testDb.db, actor('300000000000000080'), { competitiveName: 'Gamer' });
+    await expect(createTeam(testDb.db, actor('300000000000000080'), { name: 'Wrong Game', game: 'Chess' })).rejects.toBeInstanceOf(UserError);
+    const createdTeam = await createTeam(testDb.db, actor('300000000000000080'), { name: 'RL Squad', game: 'rocket league' });
+    expect(createdTeam.game).toBe('Rocket League');
+    await updateGuildSettings(testDb.db, admin, { games: [] });
   });
 
   it('isolates data between servers', async () => {
     const other = actor('300000000000000001', Level.ORGANIZER, '100000000000000999');
-    await ensureGuild(h.db, other.guildId);
+    await ensureGuild(testDb.db, other.guildId);
     // Same Discord user, but no profile in the other guild.
-    await expect(setPlayerRating(h.db, other, '300000000000000001', 50)).rejects.toThrow(/profil/);
+    await expect(setPlayerRating(testDb.db, other, '300000000000000001', 50)).rejects.toThrow(/profil/);
   });
 
   it('soft-deletes a team and frees its players', async () => {
-    const { team, players } = await makeTeam(h.db, 'Golf', 1);
-    const res = await deleteTeam(h.db, organizer, team.id);
-    expect(res.formerUserIds).toHaveLength(2);
-    const again = await makeTeam(h.db, 'Hotel', 0);
-    await addMember(h.db, actor(again.captainId), again.team.id, players[1]!, 'player');
+    const { team, players } = await makeTeam(testDb.db, 'Golf', 1);
+    const result = await deleteTeam(testDb.db, organizer, team.id);
+    expect(result.formerUserIds).toHaveLength(2);
+    const again = await makeTeam(testDb.db, 'Hotel', 0);
+    await addMember(testDb.db, actor(again.captainId), again.team.id, players[1]!, 'player');
   });
 });

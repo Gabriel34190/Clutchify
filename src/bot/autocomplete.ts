@@ -16,88 +16,88 @@ type Choice = { name: string; value: string };
 
 let log: AppContext['logger'] | undefined;
 
-const respond = (i: AutocompleteInteraction, choices: Choice[]) =>
-  i
-    .respond(choices.slice(0, 25).map((c) => ({ name: truncate(c.name, 100), value: c.value.slice(0, 100) })))
-    .catch((err: unknown) => log?.warn({ err, option: i.options.getFocused(true).name, ageMs: Date.now() - i.createdTimestamp }, 'autocomplete response failed'));
+const respond = (interaction: AutocompleteInteraction, choices: Choice[]) =>
+  interaction
+    .respond(choices.slice(0, 25).map((choice) => ({ name: truncate(choice.name, 100), value: choice.value.slice(0, 100) })))
+    .catch((error: unknown) => log?.warn({ err: error, option: interaction.options.getFocused(true).name, ageMs: Date.now() - interaction.createdTimestamp }, 'autocomplete response failed'));
 
 /** Shared autocomplete for options named team / tournament / match / event / game / award. */
-export async function handleAutocomplete(ctx: AppContext, i: AutocompleteInteraction): Promise<void> {
-  log = ctx.logger;
-  ctx.logger.debug({ cmd: i.commandName, option: i.options.getFocused(true).name, ageMs: Date.now() - i.createdTimestamp }, 'autocomplete');
-  if (!i.guildId) return respond(i, []);
-  const focused = i.options.getFocused(true);
-  const q = String(focused.value ?? '');
+export async function handleAutocomplete(context: AppContext, interaction: AutocompleteInteraction): Promise<void> {
+  log = context.logger;
+  context.logger.debug({ cmd: interaction.commandName, option: interaction.options.getFocused(true).name, ageMs: Date.now() - interaction.createdTimestamp }, 'autocomplete');
+  if (!interaction.guildId) return respond(interaction, []);
+  const focused = interaction.options.getFocused(true);
+  const query = String(focused.value ?? '');
   switch (focused.name) {
     case 'team':
     case 'team1':
     case 'team2':
     case 'to': {
-      const list = await searchTeams(ctx.db, i.guildId, q);
-      return respond(i, list.map((t) => ({ name: `${t.name}${t.tag ? ` [${t.tag}]` : ''} · ${t.game}`, value: t.id })));
+      const list = await searchTeams(context.db, interaction.guildId, query);
+      return respond(interaction, list.map((team) => ({ name: `${team.name}${team.tag ? ` [${team.tag}]` : ''} · ${team.game}`, value: team.id })));
     }
     case 'tournament': {
-      const activeOnly = ['register', 'withdraw', 'start', 'live', 'result', 'forfeit', 'disqualify', 'cancel', 'entries', 'schedule'].includes(i.options.getSubcommand(false) ?? '');
-      const list = await searchTournaments(ctx.db, i.guildId, q, { activeOnly });
+      const activeOnly = ['register', 'withdraw', 'start', 'live', 'result', 'forfeit', 'disqualify', 'cancel', 'entries', 'schedule'].includes(interaction.options.getSubcommand(false) ?? '');
+      const list = await searchTournaments(context.db, interaction.guildId, query, { activeOnly });
       const status = { registration: 'inscriptions', ongoing: 'en cours', completed: 'terminé', cancelled: 'annulé' } as const;
-      return respond(i, list.map((t) => ({ name: `${t.name} · ${FORMAT_LABELS[t.format]} · ${status[t.status]}`, value: t.id })));
+      return respond(interaction, list.map((tournament) => ({ name: `${tournament.name} · ${FORMAT_LABELS[tournament.format]} · ${status[tournament.status]}`, value: tournament.id })));
     }
     case 'match': {
-      const tId = i.options.getString('tournament');
-      if (!tId || !/^[0-9a-f-]{36}$/i.test(tId)) return respond(i, [{ name: 'Choisis d’abord le tournoi', value: 'none' }]);
-      const sub = i.options.getSubcommand(false);
-      const wanted = sub === 'correct' || sub === 'mvp' || sub === 'mvp-vote' ? ['completed'] : ['ready', 'reported'];
-      const ms = (
-        sub === 'result' || sub === 'forfeit'
-          ? await openMatchesFor(ctx.db, (await actorFrom(ctx, i)).actor, tId)
-          : await listMatches(ctx.db, tId)
-      ).filter((m) => m.guildId === i.guildId && wanted.includes(m.status) && m.team2Id);
-      const names = await teamNames(ctx.db, ms.flatMap((m) => [m.team1Id, m.team2Id]));
+      const tournamentId = interaction.options.getString('tournament');
+      if (!tournamentId || !/^[0-9a-f-]{36}$/i.test(tournamentId)) return respond(interaction, [{ name: 'Choisis d’abord le tournoi', value: 'none' }]);
+      const subcommand = interaction.options.getSubcommand(false);
+      const wanted = subcommand === 'correct' || subcommand === 'mvp' || subcommand === 'mvp-vote' ? ['completed'] : ['ready', 'reported'];
+      const matches = (
+        subcommand === 'result' || subcommand === 'forfeit'
+          ? await openMatchesFor(context.db, (await actorFrom(context, interaction)).actor, tournamentId)
+          : await listMatches(context.db, tournamentId)
+      ).filter((match) => match.guildId === interaction.guildId && wanted.includes(match.status) && match.team2Id);
+      const names = await teamNames(context.db, matches.flatMap((match) => [match.team1Id, match.team2Id]));
       const label = (id: string | null) => (id ? (names.get(id)?.name ?? '?') : '?');
       return respond(
-        i,
-        ms
-          .map((m) => ({ name: `#${m.number} · ${label(m.team1Id)} vs ${label(m.team2Id)}${m.status === 'reported' ? ' (score à confirmer)' : ''}`, value: m.id }))
-          .filter((c) => c.name.toLowerCase().includes(q.toLowerCase())),
+        interaction,
+        matches
+          .map((match) => ({ name: `#${match.number} · ${label(match.team1Id)} vs ${label(match.team2Id)}${match.status === 'reported' ? ' (score à confirmer)' : ''}`, value: match.id }))
+          .filter((choice) => choice.name.toLowerCase().includes(query.toLowerCase())),
       );
     }
     case 'event': {
-      const list = await searchEvents(ctx.db, i.guildId, q);
-      return respond(i, list.map((e) => ({ name: `${e.name} · ${e.startsAt.toLocaleDateString('fr-FR')}${e.status !== 'scheduled' ? ` (${e.status === 'cancelled' ? 'annulé' : 'terminé'})` : ''}`, value: e.id })));
+      const list = await searchEvents(context.db, interaction.guildId, query);
+      return respond(interaction, list.map((event) => ({ name: `${event.name} · ${event.startsAt.toLocaleDateString('fr-FR')}${event.status !== 'scheduled' ? ` (${event.status === 'cancelled' ? 'annulé' : 'terminé'})` : ''}`, value: event.id })));
     }
     case 'game': {
-      const [g] = await ctx.db.select({ games: guilds.games }).from(guilds).where(eq(guilds.id, i.guildId));
-      const configured = g?.games ?? [];
-      const matches = (xs: string[]) => xs.filter((x) => x.toLowerCase().includes(q.trim().toLowerCase()));
+      const [guildRow] = await context.db.select({ games: guilds.games }).from(guilds).where(eq(guilds.id, interaction.guildId));
+      const configured = guildRow?.games ?? [];
+      const matchingGames = (games: string[]) => games.filter((game) => game.toLowerCase().includes(query.trim().toLowerCase()));
       let list: string[];
       if (configured.length) {
         // Only configured games are accepted: never return an empty list (Discord shows "Loading options failed").
-        list = matches(configured);
+        list = matchingGames(configured);
         if (list.length === 0) list = configured;
       } else {
         // No game list configured: any name is accepted. Suggest the server's team games, then popular ones.
-        const teamGames = (await listTeams(ctx.db, i.guildId)).map((t) => t.game);
-        list = matches([...new Set([...teamGames, ...POPULAR_GAMES])]);
-        const typed = q.trim().slice(0, 40);
-        if (typed && !list.some((x) => x.toLowerCase() === typed.toLowerCase())) list.unshift(typed);
+        const teamGames = (await listTeams(context.db, interaction.guildId)).map((team) => team.game);
+        list = matchingGames([...new Set([...teamGames, ...POPULAR_GAMES])]);
+        const typed = query.trim().slice(0, 40);
+        if (typed && !list.some((game) => game.toLowerCase() === typed.toLowerCase())) list.unshift(typed);
         if (list.length === 0) list = POPULAR_GAMES;
       }
-      return respond(i, list.map((x) => ({ name: x, value: x })));
+      return respond(interaction, list.map((game) => ({ name: game, value: game })));
     }
     case 'award': {
-      const userId = i.options.get('user')?.value as string | undefined;
-      const teamId = i.options.getString('team');
+      const userId = interaction.options.get('user')?.value as string | undefined;
+      const teamId = interaction.options.getString('team');
       let rows: (typeof awards.$inferSelect)[] = [];
       if (userId) {
-        const p = await getPlayerByUser(ctx.db, i.guildId, userId);
-        if (p) rows = await ctx.db.select().from(awards).where(and(eq(awards.guildId, i.guildId), eq(awards.playerId, p.id))).limit(25);
+        const player = await getPlayerByUser(context.db, interaction.guildId, userId);
+        if (player) rows = await context.db.select().from(awards).where(and(eq(awards.guildId, interaction.guildId), eq(awards.playerId, player.id))).limit(25);
       } else if (teamId && /^[0-9a-f-]{36}$/i.test(teamId)) {
-        rows = await ctx.db.select().from(awards).where(and(eq(awards.guildId, i.guildId), eq(awards.teamId, teamId))).limit(25);
+        rows = await context.db.select().from(awards).where(and(eq(awards.guildId, interaction.guildId), eq(awards.teamId, teamId))).limit(25);
       }
-      return respond(i, rows.map((a) => ({ name: `${achievement(a.code).emoji} ${achievement(a.code).name} · ${a.createdAt.toLocaleDateString('fr-FR')}${a.note ? ` · ${a.note}` : ''}`, value: String(a.id) })));
+      return respond(interaction, rows.map((award) => ({ name: `${achievement(award.code).emoji} ${achievement(award.code).name} · ${award.createdAt.toLocaleDateString('fr-FR')}${award.note ? ` · ${award.note}` : ''}`, value: String(award.id) })));
     }
     default:
-      return respond(i, []);
+      return respond(interaction, []);
   }
 }
 

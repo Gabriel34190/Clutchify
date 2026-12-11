@@ -2,7 +2,7 @@ import { ActionRowBuilder, SlashCommandBuilder, StringSelectMenuBuilder } from '
 import { BRAND } from '../../cards/theme.js';
 import type { AppContext } from '../context.js';
 import { reply } from '../respond.js';
-import { cid, type ComponentHandler, type SlashCommand } from '../types.js';
+import { customId, type ComponentHandler, type SlashCommand } from '../types.js';
 import { brandEmbed } from '../ui/embeds.js';
 
 interface Section {
@@ -122,28 +122,28 @@ const SECTIONS: Section[] = [
   },
 ];
 
-function view(ctx: AppContext, id: string) {
-  const s = SECTIONS.find((x) => x.id === id) ?? SECTIONS[0]!;
-  const links = [ctx.config.SUPPORT_URL && `[Support](${ctx.config.SUPPORT_URL})`, ctx.config.TERMS_URL && `[Conditions](${ctx.config.TERMS_URL})`, ctx.config.PRIVACY_URL && `[Confidentialité](${ctx.config.PRIVACY_URL})`].filter(Boolean).join(' · ');
-  const e = brandEmbed().setTitle(`${s.emoji} Aide Clutchify — ${s.label}`).setDescription(`${s.body}${links ? `\n\n${links}` : ''}`).setAuthor({ name: `${BRAND.name} · ${BRAND.slogan}` });
+function view(context: AppContext, id: string) {
+  const section = SECTIONS.find((candidate) => candidate.id === id) ?? SECTIONS[0]!;
+  const links = [context.config.SUPPORT_URL && `[Support](${context.config.SUPPORT_URL})`, context.config.TERMS_URL && `[Conditions](${context.config.TERMS_URL})`, context.config.PRIVACY_URL && `[Confidentialité](${context.config.PRIVACY_URL})`].filter(Boolean).join(' · ');
+  const embed = brandEmbed().setTitle(`${section.emoji} Aide Clutchify — ${section.label}`).setDescription(`${section.body}${links ? `\n\n${links}` : ''}`).setAuthor({ name: `${BRAND.name} · ${BRAND.slogan}` });
   const menu = new StringSelectMenuBuilder()
-    .setCustomId(cid('help', 'section'))
+    .setCustomId(customId('help', 'section'))
     .setPlaceholder('Choisis une rubrique')
-    .addOptions(SECTIONS.map((x) => ({ label: x.label, value: x.id, emoji: x.emoji, default: x.id === s.id })));
-  return { embeds: [e], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)] };
+    .addOptions(SECTIONS.map((entry) => ({ label: entry.label, value: entry.id, emoji: entry.emoji, default: entry.id === section.id })));
+  return { embeds: [embed], components: [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)] };
 }
 
 export const helpCommand: SlashCommand = {
   data: new SlashCommandBuilder().setName('help').setDescription('Aide interactive de Clutchify'),
   defer: () => 'ephemeral',
-  async execute(ctx, i) {
-    await reply(i, view(ctx, 'start'));
+  async execute(context, interaction) {
+    await reply(interaction, view(context, 'start'));
   },
 };
 
 export const helpComponents: ComponentHandler = {
   prefix: 'help',
-  async handle(ctx, i) {
-    if (i.isStringSelectMenu()) await i.update(view(ctx, i.values[0] ?? 'start'));
+  async handle(context, interaction) {
+    if (interaction.isStringSelectMenu()) await interaction.update(view(context, interaction.values[0] ?? 'start'));
   },
 };

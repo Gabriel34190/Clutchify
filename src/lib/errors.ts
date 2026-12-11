@@ -38,18 +38,18 @@ export class ConflictError extends AppError {
   }
 }
 
-export function isAppError(e: unknown): e is AppError {
-  return e instanceof AppError;
+export function isAppError(error: unknown): error is AppError {
+  return error instanceof AppError;
 }
 
 /** Postgres unique_violation (23505), from node-postgres or PGlite. */
-export function isUniqueViolation(e: unknown): boolean {
-  let cur: unknown = e;
-  for (let i = 0; i < 4 && cur; i++) {
-    if (typeof cur === 'object' && cur !== null && 'code' in cur && (cur as { code: unknown }).code === '23505') {
+export function isUniqueViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth++) {
+    if (typeof current === 'object' && current !== null && 'code' in current && (current as { code: unknown }).code === '23505') {
       return true;
     }
-    cur = typeof cur === 'object' && cur !== null && 'cause' in cur ? (cur as { cause: unknown }).cause : undefined;
+    current = typeof current === 'object' && current !== null && 'cause' in current ? (current as { cause: unknown }).cause : undefined;
   }
   return false;
 }

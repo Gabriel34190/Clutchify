@@ -9,8 +9,8 @@ import { renderPlayerCard, renderTeamCard } from '../src/cards/cards.js';
 import { CARD_TEMPLATE_IDS } from '../src/cards/templates.js';
 import { ACHIEVEMENTS } from '../src/services/achievementCatalog.js';
 
-const out = process.argv[2] ?? 'previews';
-mkdirSync(out, { recursive: true });
+const outputDirectory = process.argv[2] ?? 'previews';
+mkdirSync(outputDirectory, { recursive: true });
 
 for (const id of CARD_TEMPLATE_IDS) {
   const png = await renderPlayerCard(
@@ -36,7 +36,7 @@ for (const id of CARD_TEMPLATE_IDS) {
     },
     id,
   );
-  writeFileSync(path.join(out, `player-${id}.png`), png);
+  writeFileSync(path.join(outputDirectory, `player-${id}.png`), png);
   const team = await renderTeamCard(
     {
       name: 'Demo Team',
@@ -47,7 +47,7 @@ for (const id of CARD_TEMPLATE_IDS) {
       primaryColor: '#7c3aed',
       secondaryColor: '#22d3ee',
       captain: 'Sample Player',
-      roster: ['Sample Player', 'Player Two', 'Player Three', 'Player Four', 'Player Five', 'Sub One', 'Coach'].map((name, i) => ({ name, role: i === 0 ? 'Capitaine' : i < 5 ? 'Titulaire' : i === 5 ? 'Remplaçant' : 'Coach' })),
+      roster: ['Sample Player', 'Player Two', 'Player Three', 'Player Four', 'Player Five', 'Sub One', 'Coach'].map((name, index) => ({ name, role: index === 0 ? 'Capitaine' : index < 5 ? 'Titulaire' : index === 5 ? 'Remplaçant' : 'Coach' })),
       rank: { rank: 1, of: 12 },
       stats: { played: 40, wins: 29, losses: 11, winRate: 72.5, titles: 3, tournaments: 7 },
       awards: [{ code: 'CHAMPION', count: 3 }, { code: 'UNDEFEATED', count: 1 }],
@@ -56,10 +56,10 @@ for (const id of CARD_TEMPLATE_IDS) {
     },
     id,
   );
-  writeFileSync(path.join(out, `team-${id}.png`), team);
+  writeFileSync(path.join(outputDirectory, `team-${id}.png`), team);
 }
 writeFileSync(
-  path.join(out, 'badges.png'),
-  await renderBadgeGrid('Badges — Sample Player', ACHIEVEMENTS.slice(0, 6).map((def, i) => ({ def, count: i + 1 })), ACHIEVEMENTS.slice(6)),
+  path.join(outputDirectory, 'badges.png'),
+  await renderBadgeGrid('Badges — Sample Player', ACHIEVEMENTS.slice(0, 6).map((definition, index) => ({ definition, count: index + 1 })), ACHIEVEMENTS.slice(6)),
 );
-console.log(`Previews written to ${out}`);
+console.log(`Previews written to ${outputDirectory}`);

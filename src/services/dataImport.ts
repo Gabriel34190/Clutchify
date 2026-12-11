@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import type { DbOrTx } from '../db/client.js';
+import type { DbOrTransaction } from '../db/client.js';
 import { teams, type MemberRole, type Team } from '../db/schema.js';
 import { parseCsv, toCsv, type CsvRow } from '../lib/csv.js';
 import { isAppError, UserError } from '../lib/errors.js';
@@ -39,7 +39,7 @@ export function readRows(content: string, filename: string): CsvRow[] {
     }
     const list = Array.isArray(data) ? data : (data as { rows?: unknown }).rows;
     if (!Array.isArray(list)) throw new UserError('Le JSON doit être une liste d’objets (ou `{ "rows": [...] }`).');
-    rows = list.map((o) => Object.fromEntries(Object.entries((o ?? {}) as Record<string, unknown>).map(([k, v]) => [k.trim().toLowerCase(), v === null || v === undefined ? '' : String(v).trim()])));
+    rows = list.map((item) => Object.fromEntries(Object.entries((item ?? {}) as Record<string, unknown>).map(([key, value]) => [key.trim().toLowerCase(), value === null || value === undefined ? '' : String(value).trim()])));
   } else rows = parseCsv(content);
   if (rows.length === 0) throw new UserError('Le fichier ne contient aucune ligne.');
   if (rows.length > MAX_IMPORT_ROWS) throw new UserError(`Trop de lignes (${rows.length}) : ${MAX_IMPORT_ROWS} maximum par import.`);
@@ -53,7 +53,7 @@ const ROLE_ALIASES: Record<string, MemberRole> = {
   coach: 'coach', manager: 'manager', staff: 'staff',
 };
 
-async function findOrCreateTeam(db: DbOrTx, actor: Actor, name: string, game: string | null, cache: Map<string, Team>, created: string[]): Promise<Team> {
+async function findOrCreateTeam(db: DbOrTransaction, actor: Actor, name: string, game: string | null, cache: Map<string, Team>, created: string[]): Promise<Team> {
   const key = name.trim().toLowerCase();
   const hit = cache.get(key);
   if (hit) return hit;
@@ -72,38 +72,38 @@ async function findOrCreateTeam(db: DbOrTx, actor: Actor, name: string, game: st
   return team!;
 }
 
-const message = (e: unknown) => (isAppError(e) ? e.message : 'erreur inattendue');
+const message = (error: unknown) => (isAppError(error) ? error.message : 'erreur inattendue');
 
 /**
  * Players: creates or updates each profile, then (if `team` is given) puts the player in
  * that team with the given role. Columns: discord_id, competitive_name, team, role, game,
  * position, country, bio.
  */
-export async function importPlayers(db: DbOrTx, actor: Actor, rows: CsvRow[]): Promise<ImportReport> {
+export async function importPlayers(db: DbOrTransaction, actor: Actor, rows: CsvRow[]): Promise<ImportReport> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs importent des joueurs.');
   const report: ImportReport = { ok: 0, errors: [], createdTeams: [] };
   const cache = new Map<string, Team>();
-  for (const [i, r] of rows.entries()) {
-    const line = i + 2;
+  for (const [index, row] of rows.entries()) {
+    const line = index + 2;
     try {
-      const userId = (r.discord_id ?? r.user_id ?? '').replace(/[<@!>]/g, '');
+      const userId = (row.discord_id ?? row.user_id ?? '').replace(/[<@!>]/g, '');
       if (!/^\d{15,22}$/.test(userId)) throw new UserError('`discord_id` manquant ou invalide (identifiant Discord numérique).');
-      const name = r.competitive_name || r.pseudo || r.name;
+      const name = row.competitive_name || row.pseudo || row.name;
       if (!name) throw new UserError('`competitive_name` manquant.');
       await getOrCreatePlayer(db, actor.guildId, userId, name);
       await updatePlayer(db, actor, userId, {
         competitiveName: name,
-        ...(r.position !== undefined ? { position: r.position || null } : {}),
-        ...(r.country ? { nationality: r.country } : {}),
-        ...(r.bio !== undefined ? { bio: r.bio || null } : {}),
-        ...(r.game ? { mainGame: r.game } : {}),
+        ...(row.position !== undefined ? { position: row.position || null } : {}),
+        ...(row.country ? { nationality: row.country } : {}),
+        ...(row.bio !== undefined ? { bio: row.bio || null } : {}),
+        ...(row.game ? { mainGame: row.game } : {}),
       });
-      if (r.team) {
-        const role = ROLE_ALIASES[(r.role || 'player').toLowerCase()];
-        if (!role) throw new UserError(`Rôle inconnu « ${r.role} » (captain, player, substitute, coach, manager, staff).`);
-        const team = await findOrCreateTeam(db, actor, r.team, r.game || null, cache, report.createdTeams);
+      if (row.team) {
+        const role = ROLE_ALIASES[(row.role || 'player').toLowerCase()];
+        if (!role) throw new UserError(`Rôle inconnu « ${row.role} » (captain, player, substitute, coach, manager, staff).`);
+        const team = await findOrCreateTeam(db, actor, row.team, row.game || null, cache, report.createdTeams);
         const player = await getOrCreatePlayer(db, actor.guildId, userId, name);
-        const inTeam = (await getActiveMemberships(db, actor.guildId, player.id)).find((m) => m.team.id === team.id);
+        const inTeam = (await getActiveMemberships(db, actor.guildId, player.id)).find((membership) => membership.team.id === team.id);
         if (role === 'captain') {
           if (inTeam?.role !== 'captain') await setCaptain(db, actor, team.id, userId);
         } else if (inTeam) {
@@ -111,8 +111,8 @@ export async function importPlayers(db: DbOrTx, actor: Actor, rows: CsvRow[]): P
         } else await addMember(db, actor, team.id, userId, role);
       }
       report.ok++;
-    } catch (e) {
-      report.errors.push({ line, message: message(e) });
+    } catch (error) {
+      report.errors.push({ line, message: message(error) });
     }
   }
   await audit(db, { guildId: actor.guildId, actorId: actor.userId, action: 'import.players', data: { ok: report.ok, errors: report.errors.length } });
@@ -120,14 +120,14 @@ export async function importPlayers(db: DbOrTx, actor: Actor, rows: CsvRow[]): P
 }
 
 /** Accepts 2026-12-10, 10/12/2026, optionally followed by a time. */
-export function parseImportDate(v: string | undefined): Date | null {
-  if (!v) return null;
-  const s = v.trim();
-  const fr = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(s);
-  const d = fr ? new Date(Number(fr[3]), Number(fr[2]) - 1, Number(fr[1]), Number(fr[4] ?? 12), Number(fr[5] ?? 0)) : new Date(s);
-  if (Number.isNaN(d.getTime())) throw new UserError(`Date illisible « ${v} » (formats : 2026-12-10 ou 10/12/2026).`);
-  if (d.getTime() > Date.now() + 86_400_000) throw new UserError('Date dans le futur : seuls les matchs déjà joués s’importent.');
-  return d;
+export function parseImportDate(input: string | undefined): Date | null {
+  if (!input) return null;
+  const text = input.trim();
+  const frenchDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(text);
+  const date = frenchDate ? new Date(Number(frenchDate[3]), Number(frenchDate[2]) - 1, Number(frenchDate[1]), Number(frenchDate[4] ?? 12), Number(frenchDate[5] ?? 0)) : new Date(text);
+  if (Number.isNaN(date.getTime())) throw new UserError(`Date illisible « ${input} » (formats : 2026-12-10 ou 10/12/2026).`);
+  if (date.getTime() > Date.now() + 86_400_000) throw new UserError('Date dans le futur : seuls les matchs déjà joués s’importent.');
+  return date;
 }
 
 /**
@@ -135,25 +135,25 @@ export function parseImportDate(v: string | undefined): Date | null {
  * count in team W/L like any recorded match. Columns: date, team1, team2, score1, score2,
  * best_of, kind (scrim | friendly), game (needed only to create a missing team).
  */
-export async function importMatches(db: DbOrTx, actor: Actor, rows: CsvRow[]): Promise<ImportReport> {
+export async function importMatches(db: DbOrTransaction, actor: Actor, rows: CsvRow[]): Promise<ImportReport> {
   assertLevel(actor, Level.ORGANIZER, 'Seuls les organisateurs importent un historique de matchs.');
   const report: ImportReport = { ok: 0, errors: [], createdTeams: [] };
   const cache = new Map<string, Team>();
-  for (const [i, r] of rows.entries()) {
-    const line = i + 2;
+  for (const [index, row] of rows.entries()) {
+    const line = index + 2;
     try {
-      if (!r.team1 || !r.team2) throw new UserError('`team1` et `team2` sont obligatoires.');
-      const s1 = Number(r.score1);
-      const s2 = Number(r.score2);
-      if (!Number.isInteger(s1) || !Number.isInteger(s2)) throw new UserError('`score1` et `score2` doivent être des nombres entiers.');
-      const t1 = await findOrCreateTeam(db, actor, r.team1, r.game || null, cache, report.createdTeams);
-      const t2 = await findOrCreateTeam(db, actor, r.team2, r.game || t1.game, cache, report.createdTeams);
-      const kind = /^scrim$/i.test(r.kind ?? '') ? 'scrim' : 'friendly';
-      const bestOf = r.best_of ? Number(r.best_of) : Math.max(1, 2 * Math.max(s1, s2) - 1);
-      await recordStandaloneMatch(db, actor, { team1Id: t1.id, team2Id: t2.id, score1: s1, score2: s2, kind, bestOf, playedAt: parseImportDate(r.date) });
+      if (!row.team1 || !row.team2) throw new UserError('`team1` et `team2` sont obligatoires.');
+      const score1 = Number(row.score1);
+      const score2 = Number(row.score2);
+      if (!Number.isInteger(score1) || !Number.isInteger(score2)) throw new UserError('`score1` et `score2` doivent être des nombres entiers.');
+      const team1 = await findOrCreateTeam(db, actor, row.team1, row.game || null, cache, report.createdTeams);
+      const team2 = await findOrCreateTeam(db, actor, row.team2, row.game || team1.game, cache, report.createdTeams);
+      const kind = /^scrim$/i.test(row.kind ?? '') ? 'scrim' : 'friendly';
+      const bestOf = row.best_of ? Number(row.best_of) : Math.max(1, 2 * Math.max(score1, score2) - 1);
+      await recordStandaloneMatch(db, actor, { team1Id: team1.id, team2Id: team2.id, score1, score2, kind, bestOf, playedAt: parseImportDate(row.date) });
       report.ok++;
-    } catch (e) {
-      report.errors.push({ line, message: message(e) });
+    } catch (error) {
+      report.errors.push({ line, message: message(error) });
     }
   }
   await audit(db, { guildId: actor.guildId, actorId: actor.userId, action: 'import.matches', data: { ok: report.ok, errors: report.errors.length } });

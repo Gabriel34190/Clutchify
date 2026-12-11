@@ -1,3 +1,11 @@
+/**
+ * File: valorant.ts
+ * Description: The /valorant Discord command.
+ * Responsibilities:
+ * - Declare the command and its options (Riot ID, region, platform).
+ * - Validate input and delegate to ValorantStatsService; no business logic here.
+ * - Reply with the shared stats embed.
+ */
 import { InteractionContextType, SlashCommandBuilder } from 'discord.js';
 import { reply } from '../../../bot/respond.js';
 import type { SlashCommand } from '../../../bot/types.js';
@@ -11,14 +19,14 @@ export function buildValorantCommandData() {
     .setName('valorant')
     .setDescription('Statistiques VALORANT (API non officielle HenrikDev)')
     .setContexts(InteractionContextType.Guild)
-    .addSubcommand((s) =>
-      s
+    .addSubcommand((subcommand) =>
+      subcommand
         .setName('stats')
         .setDescription('Rang, RR et meilleur rang d’un joueur')
-        .addStringOption((o) => o.setName('riot_id').setDescription('Riot ID, par exemple TenZ#0505').setRequired(true).setMaxLength(50))
-        .addStringOption((o) => o.setName('region').setDescription('Région (détectée automatiquement sinon)').addChoices(...AFFINITY_CHOICES))
-        .addStringOption((o) =>
-          o.setName('plateforme').setDescription('PC par défaut').addChoices({ name: 'PC', value: 'pc' }, { name: 'Console', value: 'console' }),
+        .addStringOption((option) => option.setName('riot_id').setDescription('Riot ID, par exemple TenZ#0505').setRequired(true).setMaxLength(50))
+        .addStringOption((option) => option.setName('region').setDescription('Région (détectée automatiquement sinon)').addChoices(...AFFINITY_CHOICES))
+        .addStringOption((option) =>
+          option.setName('plateforme').setDescription('PC par défaut').addChoices({ name: 'PC', value: 'pc' }, { name: 'Console', value: 'console' }),
         ),
     );
 }
@@ -27,12 +35,12 @@ export function createValorantCommand(service: ValorantStatsService): SlashComma
   return {
     data: buildValorantCommandData(),
     defer: () => 'public',
-    execute: async (_ctx, i) => {
-      const id = parseRiotId(i.options.getString('riot_id', true));
-      const region = i.options.getString('region');
-      const platform = (i.options.getString('plateforme') ?? 'pc') as ValorantPlatform;
+    execute: async (_context, interaction) => {
+      const id = parseRiotId(interaction.options.getString('riot_id', true));
+      const region = interaction.options.getString('region');
+      const platform = (interaction.options.getString('plateforme') ?? 'pc') as ValorantPlatform;
       const stats = await service.getPlayerStats({ id, platform, region: region && isAffinity(region) ? region : undefined });
-      await reply(i, { embeds: [buildStatsEmbed(stats)] });
+      await reply(interaction, { embeds: [buildStatsEmbed(stats)] });
     },
   };
 }
