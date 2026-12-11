@@ -32,6 +32,11 @@ export const STATUS_LABELS: Record<Tournament['status'], string> = {
   cancelled: '🚫 Annulé',
 };
 
+/** Opens the round-by-round score picker (roundScorePanel.ts) for the matches the clicker may report. */
+export function reportScoreButton(tournamentId: string): ButtonBuilder {
+  return new ButtonBuilder().setCustomId(customId('rs', 'list', tournamentId)).setLabel('Déclarer un score').setEmoji('📝').setStyle(ButtonStyle.Success);
+}
+
 export function tournamentButtons(tournament: Tournament) {
   const row = new ActionRowBuilder<ButtonBuilder>();
   if (tournament.status === 'registration') {
@@ -41,10 +46,11 @@ export function tournamentButtons(tournament: Tournament) {
     new ButtonBuilder().setCustomId(customId('tn', 'teams', tournament.id)).setLabel('Équipes').setEmoji('🛡️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(customId('tn', 'bracket', tournament.id)).setLabel(tournament.format.includes('elimination') ? 'Bracket' : 'Classement').setEmoji('📊').setStyle(ButtonStyle.Primary).setDisabled(tournament.status === 'registration'),
   );
-  if (tournament.status === 'ongoing') {
-    // Opens the round-by-round score picker (roundScorePanel.ts).
-    row.addComponents(new ButtonBuilder().setCustomId(customId('rs', 'list', tournament.id)).setLabel('Déclarer un score').setEmoji('📝').setStyle(ButtonStyle.Success));
+  if (tournament.status === 'registration') {
+    // Organizers only (checked on click): start before the tournament is full.
+    row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'launch', tournament.id)).setLabel('Lancer').setEmoji('🚀').setStyle(ButtonStyle.Secondary));
   }
+  if (tournament.status === 'ongoing') row.addComponents(reportScoreButton(tournament.id));
   if (tournament.status === 'ongoing' || tournament.status === 'completed') {
     row.addComponents(new ButtonBuilder().setCustomId(customId('tn', 'mvp', tournament.id)).setLabel('Vote MVP').setEmoji('🗳️').setStyle(ButtonStyle.Secondary));
   }
@@ -126,7 +132,7 @@ export async function buildBracketView(context: AppContext, tournament: Tourname
   const files: AttachmentBuilder[] = [];
   const embed = brandEmbed().setTitle(`📊 ${tournament.name} — ${FORMAT_LABELS[tournament.format]}`).setDescription(STATUS_LABELS[tournament.status]);
   if (tournamentMatches.length === 0) {
-    embed.setDescription('Le bracket sera généré au lancement du tournoi (`/tournament start`).');
+    embed.setDescription('Le bracket sera généré au lancement : automatiquement quand le tournoi est complet, ou avec le bouton 🚀 Lancer.');
     return { embeds: [embed], files };
   }
   const hasElimination = tournamentMatches.some((match) => ['main', 'upper', 'lower', 'playoff', 'grand_final'].includes(match.stage));
@@ -168,7 +174,7 @@ export async function announceProgress(context: AppContext, guildSettings: Guild
     const toPlay: Match[] = [...report.readyMatches, ...(report.newRound?.matches ?? [])].filter((match, index, all) => all.findIndex((other) => other.id === match.id) === index && match.status === 'ready');
     const mentions = await captainsMention(context, toPlay.flatMap((match) => [match.team1Id, match.team2Id]));
     if (report.newRound) lines.push('', report.newRound.stage === 'swiss' ? `🔀 **Ronde ${report.newRound.round} générée !**` : '🏟️ **Les playoffs commencent !**');
-    if (toPlay.length) lines.push('', '**Matchs prêts :**', ...toPlay.map((match) => matchLine(match, names)), '', 'Capitaines : déclarez le score avec `/tournament result`.');
+    if (toPlay.length) lines.push('', '**Matchs prêts :**', ...toPlay.map((match) => matchLine(match, names)), '', 'Capitaines : cliquez sur **📝 Déclarer un score** ci-dessous.');
     const embeds = [brandEmbed().setTitle(title).setDescription(truncate(lines.join('\n'), 4000))];
     if (report.completed) {
       const champion = names.get(report.completed.winnerId);
@@ -190,7 +196,9 @@ export async function announceProgress(context: AppContext, guildSettings: Guild
         embeds[embeds.length - 1]!.setImage('attachment://bracket.png');
       }
     }
-    await announce(context, guildSettings, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, allowedMentions: { users: mentions } });
+    // Matches to play: the score is reported with a click, right from the announcement.
+    const components = tournament && toPlay.length ? [new ActionRowBuilder<ButtonBuilder>().addComponents(reportScoreButton(tournament.id))] : [];
+    await announce(context, guildSettings, { content: mentions.length ? mentions.map((id) => `<@${id}>`).join(' ') : undefined, embeds, files, components, allowedMentions: { users: mentions } });
     // Every validated result: refresh the public card and the tournament's CSV/JSON files.
     if (tournament) await (await import('../tournamentSync.js')).tournamentChanged(context, guildSettings.id, tournament.id);
   } catch (error) {
