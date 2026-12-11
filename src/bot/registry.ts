@@ -9,6 +9,7 @@ import { playerCommand } from './commands/player.js';
 import { privacyCommand, privacyComponents } from './commands/privacy.js';
 import { setupCommand, setupComponents } from './commands/setup.js';
 import { teamCommand, teamComponents } from './commands/team.js';
+import { bracketStyleComponents } from './views/bracketStylePanel.js';
 import { liveComponents, matchReportComponents, mvpComponents, tournamentCommand, tournamentComponents } from './commands/tournament.js';
 import { loadGameModules } from '../core/games/registry.js';
 import { GAME_MODULES } from '../games/index.js';
@@ -45,6 +46,7 @@ export const COMPONENTS: ComponentHandler[] = [
   matchReportComponents,
   liveComponents,
   roundScoreComponents,
+  bracketStyleComponents,
   mvpComponents,
   eventComponents,
   privacyComponents,
