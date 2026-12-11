@@ -14,6 +14,7 @@ import { loadGameModules } from '../core/games/registry.js';
 import { GAME_MODULES } from '../games/index.js';
 import type { ComponentHandler, SlashCommand } from './types.js';
 import { cardComponents } from './views/cardShare.js';
+import { roundScoreComponents } from './views/roundScorePanel.js';
 
 /** Game stats modules (src/games): only the enabled ones register commands. */
 export const GAMES = loadGameModules(GAME_MODULES);
@@ -43,6 +44,7 @@ export const COMPONENTS: ComponentHandler[] = [
   tournamentComponents,
   matchReportComponents,
   liveComponents,
+  roundScoreComponents,
   mvpComponents,
   eventComponents,
   privacyComponents,
