@@ -2,6 +2,7 @@ import { AttachmentBuilder, EmbedBuilder, type APIEmbedField } from 'discord.js'
 import { EMBED_COLORS, BRAND } from '../../cards/theme.js';
 import type { Match, Team } from '../../db/schema.js';
 import { discordTime } from '../../lib/time.js';
+import { formatRoundScores } from '../../services/roundScore.js';
 
 export const FOOTER = `${BRAND.name} • ${BRAND.slogan}`;
 
@@ -92,9 +93,9 @@ export function matchLine(match: Match, teams: Map<string, Team>): string {
     if (!match.team2Id) score = '— exempt';
     else if (match.forfeit) score = match.winnerId === match.team1Id ? 'W – FF' : 'FF – W';
     else if (match.score1 === null || match.score2 === null) score = match.winnerId === match.team1Id ? 'V – D' : 'D – V';
-    else score = `${match.score1} – ${match.score2}`;
+    else score = `${match.score1} – ${match.score2}${match.roundScores?.length ? ` (${formatRoundScores(match.roundScores)})` : ''}`;
   } else if (match.status === 'reported') {
-    score = `${match.reportedScore1} – ${match.reportedScore2} _(à confirmer)_`;
+    score = `${match.reportedScore1} – ${match.reportedScore2}${match.reportedRoundScores?.length ? ` (${formatRoundScores(match.reportedRoundScores)})` : ''} _(à confirmer)_`;
   }
   const when = match.scheduledAt && match.status !== 'completed' ? ` · ${discordTime(match.scheduledAt, 'f')}` : '';
   return `${STATUS_ICON[match.status]} \`#${match.number}\` ${team1Label} ${score} ${team2Label}${match.bestOf > 1 ? ` · Bo${match.bestOf}` : ''}${when}`;

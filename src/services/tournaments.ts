@@ -12,6 +12,7 @@ import {
   type Award,
   type Match,
   type NewMatch,
+  type RoundPoints,
   type Team,
   type Tournament,
   type TournamentEntry,
@@ -39,6 +40,7 @@ import {
   type Standing,
 } from './bracket.js';
 import { assertCanManageTeam, assertLevel, isOrganizer, Level, type Actor } from './permissions.js';
+import { assertRoundScoresMatch, MAX_BEST_OF_WITH_POINTS, MAX_ROUND_POINTS } from './roundScore.js';
 import { getPlayerByUser } from './players.js';
 import { requireTeam, rolesInTeam } from './teams.js';
 
@@ -140,6 +142,8 @@ export interface TournamentInput {
   requirements?: string | null;
   bestOf?: number;
   finalBestOf?: number | null;
+  /** Points needed to win a round; null or absent: rounds are reported by clicking the winner. */
+  roundPoints?: number | null;
   minRosterSize?: number;
   swissRounds?: number | null;
   groupCount?: number | null;
@@ -178,6 +182,7 @@ export async function createTournament(db: DbOrTransaction, actor: Actor, input:
     requirements: optionalText(input.requirements, 'Conditions de participation', 500),
     bestOf: validateBestOf(input.bestOf ?? 1, 'Format des matchs'),
     finalBestOf: input.finalBestOf ? validateBestOf(input.finalBestOf, 'Format de la finale') : null,
+    roundPoints: validateRoundPoints(input.roundPoints, input.bestOf ?? 1, input.finalBestOf ?? null),
     minRosterSize: intInRange(input.minRosterSize ?? 1, 'Effectif minimum', 1, 20),
     startsAt: input.startsAt ?? null,
     logoMediaId: input.logoMediaId ?? null,
@@ -477,6 +482,14 @@ export interface ProgressReport {
   awards: Award[];
 }
 
+/** Points per round: 1-99, and at most Bo7 so the round picker state fits in Discord button ids. */
+function validateRoundPoints(points: number | null | undefined, bestOf: number, finalBestOf: number | null): number | null {
+  if (points === null || points === undefined) return null;
+  intInRange(points, 'Points par manche', 1, MAX_ROUND_POINTS);
+  if (Math.max(bestOf, finalBestOf ?? 0) > MAX_BEST_OF_WITH_POINTS) throw new UserError(`Le comptage des points est disponible jusqu’au Bo${MAX_BEST_OF_WITH_POINTS}.`);
+  return points;
+}
+
 function validateScore(bestOf: number, score1: number, score2: number): 1 | 2 {
   intInRange(score1, 'Score équipe 1', 0, 99);
   intInRange(score2, 'Score équipe 2', 0, 99);
@@ -513,6 +526,7 @@ export async function canReportMatch(db: DbOrTransaction, actor: Actor, match: M
  *  - Organizer: the result is validated immediately.
  *  - Captain/manager of a team: the score is recorded as "reported" and the opponent must
  *    confirm it. If the opponent reports the same score, it is validated automatically.
+ * `roundScores` (optional) carries the points of every round when reported point by point.
  */
 export async function reportResult(
   db: DbOrTransaction,
@@ -520,13 +534,15 @@ export async function reportResult(
   matchId: string,
   score1: number,
   score2: number,
+  roundScores?: RoundPoints[],
 ): Promise<{ status: 'validated'; progress: ProgressReport } | { status: 'reported'; match: Match } | { status: 'disputed'; match: Match }> {
   return db.transaction(async (transaction) => {
     const match = await lockMatch(transaction, actor.guildId, matchId);
     if (match.status !== 'ready' && match.status !== 'reported') throw new ConflictError(match.status === 'completed' ? 'Ce match est déjà validé. Un organisateur peut corriger le score avec `/match correct`.' : 'Ce match ne peut pas encore être joué (adversaire inconnu).');
     const winnerSlot = validateScore(match.bestOf, score1, score2);
+    if (roundScores) assertRoundScoresMatch(roundScores, score1, score2);
     if (isOrganizer(actor)) {
-      const progress = await completeMatch(transaction, match, { winnerSlot, score1, score2, forfeit: false, validatedBy: actor.userId });
+      const progress = await completeMatch(transaction, match, { winnerSlot, score1, score2, roundScores, forfeit: false, validatedBy: actor.userId });
       await audit(transaction, { guildId: actor.guildId, actorId: actor.userId, action: 'match.validate', targetType: 'match', targetId: match.id, data: { score1, score2 } });
       return { status: 'validated' as const, progress };
     }
@@ -534,7 +550,7 @@ export async function reportResult(
     if (!teamId) throw new PermissionError('Seuls les capitaines/managers des deux équipes ou un organisateur peuvent déclarer ce score.');
     if (match.status === 'reported' && match.reportedByTeamId && match.reportedByTeamId !== teamId) {
       if (match.reportedScore1 === score1 && match.reportedScore2 === score2) {
-        const progress = await completeMatch(transaction, match, { winnerSlot, score1, score2, forfeit: false, validatedBy: actor.userId });
+        const progress = await completeMatch(transaction, match, { winnerSlot, score1, score2, roundScores: roundScores ?? match.reportedRoundScores, forfeit: false, validatedBy: actor.userId });
         await audit(transaction, { guildId: actor.guildId, actorId: actor.userId, action: 'match.confirm', targetType: 'match', targetId: match.id, data: { score1, score2 } });
         return { status: 'validated' as const, progress };
       }
@@ -543,7 +559,7 @@ export async function reportResult(
     }
     const [updated] = await transaction
       .update(matches)
-      .set({ status: 'reported', reportedBy: actor.userId, reportedByTeamId: teamId, reportedScore1: score1, reportedScore2: score2, reportedAt: new Date() })
+      .set({ status: 'reported', reportedBy: actor.userId, reportedByTeamId: teamId, reportedScore1: score1, reportedScore2: score2, reportedRoundScores: roundScores ?? null, reportedAt: new Date() })
       .where(eq(matches.id, match.id))
       .returning();
     await audit(transaction, { guildId: actor.guildId, actorId: actor.userId, action: 'match.report', targetType: 'match', targetId: match.id, data: { score1, score2 } });
@@ -565,6 +581,7 @@ export async function confirmResult(db: DbOrTransaction, actor: Actor, matchId: 
       winnerSlot: match.reportedScore1 > match.reportedScore2 ? 1 : 2,
       score1: match.reportedScore1,
       score2: match.reportedScore2,
+      roundScores: match.reportedRoundScores,
       forfeit: false,
       validatedBy: actor.userId,
     });
@@ -584,7 +601,7 @@ export async function disputeResult(db: DbOrTransaction, actor: Actor, matchId: 
     }
     const [updated] = await transaction
       .update(matches)
-      .set({ status: 'ready', reportedBy: null, reportedByTeamId: null, reportedScore1: null, reportedScore2: null, reportedAt: null })
+      .set({ status: 'ready', reportedBy: null, reportedByTeamId: null, reportedScore1: null, reportedScore2: null, reportedRoundScores: null, reportedAt: null })
       .where(eq(matches.id, match.id))
       .returning();
     await audit(transaction, { guildId: actor.guildId, actorId: actor.userId, action: 'match.dispute', targetType: 'match', targetId: match.id, data: { reported: [match.reportedScore1, match.reportedScore2] } });
@@ -655,6 +672,8 @@ interface CompleteInput {
   score2: number | null;
   forfeit: boolean;
   validatedBy: string;
+  /** Points of every round (round picker in points mode); null otherwise. */
+  roundScores?: RoundPoints[] | null;
 }
 
 /** Validates a match, snapshots lineups, advances teams and moves the tournament forward. */
@@ -665,7 +684,7 @@ async function completeMatch(transaction: Transaction, match: Match, input: Comp
   const now = new Date();
   const [done] = await transaction
     .update(matches)
-    .set({ status: 'completed', winnerId, loserId, score1: input.score1, score2: input.score2, forfeit: input.forfeit, validatedBy: input.validatedBy, completedAt: now })
+    .set({ status: 'completed', winnerId, loserId, score1: input.score1, score2: input.score2, roundScores: input.roundScores ?? null, reportedRoundScores: null, forfeit: input.forfeit, validatedBy: input.validatedBy, completedAt: now })
     .where(eq(matches.id, match.id))
     .returning();
   const awardsGranted: Award[] = [];

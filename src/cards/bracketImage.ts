@@ -254,8 +254,10 @@ function drawMatchBox(context: CanvasContext, match: Match, x: number, y: number
     noGlow(context);
     context.textAlign = 'left';
   };
-  row(match.team1Id, match.score1, 0);
-  row(match.team2Id, match.score2, 1);
+  // Single round played to points (Bo1): the points (e.g. 10 – 7) say more than 1 – 0.
+  const singleRound = match.bestOf === 1 && match.roundScores?.length === 1 ? match.roundScores[0]! : null;
+  row(match.team1Id, singleRound ? singleRound.points1 : match.score1, 0);
+  row(match.team2Id, singleRound ? singleRound.points2 : match.score2, 1);
   context.strokeStyle = 'rgba(255,255,255,0.08)';
   context.beginPath();
   context.moveTo(x + 8, y + BOX_HEIGHT / 2);
